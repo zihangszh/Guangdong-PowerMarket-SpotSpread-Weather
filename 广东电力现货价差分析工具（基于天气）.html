@@ -1,0 +1,2516 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>广东电力现货价差分析工具（基于天气）</title>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif; background: #f0f2f5; min-height: 100vh; }
+
+.header {
+  background: linear-gradient(135deg, #1a3a5c 0%, #2d6a9f 100%);
+  color: #fff; padding: 16px 32px; text-align: center;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+}
+.header h1 { font-size: 22px; font-weight: 600; letter-spacing: 1px; }
+.header p { font-size: 13px; opacity: 0.8; margin-top: 4px; }
+
+.tab-nav {
+  display: flex; background: #fff; border-bottom: 2px solid #e8e8e8;
+  padding: 0 24px; overflow-x: auto; position: sticky; top: 0; z-index: 100;
+  box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+}
+.tab-btn {
+  padding: 12px 24px; border: none; background: none; cursor: pointer;
+  font-size: 14px; color: #666; border-bottom: 3px solid transparent;
+  transition: all 0.2s; white-space: nowrap; font-family: inherit;
+}
+.tab-btn:hover { color: #2d6a9f; background: #f6f9fc; }
+.tab-btn.active { color: #2d6a9f; border-bottom-color: #2d6a9f; font-weight: 600; }
+.tab-btn.disabled { color: #ccc; cursor: not-allowed; pointer-events: none; }
+.tab-btn .badge { display: inline-block; background: #52c41a; color: #fff; font-size: 11px;
+  padding: 1px 6px; border-radius: 8px; margin-left: 4px; vertical-align: middle; }
+
+.content { padding: 24px; max-width: 1400px; margin: 0 auto; }
+
+/* Upload tab */
+.upload-section { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+.upload-card {
+  background: #fff; border-radius: 10px; padding: 28px 20px; text-align: center;
+  border: 2px dashed #d9d9d9; cursor: pointer; transition: all 0.3s;
+  min-height: 200px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+}
+.upload-card:hover { border-color: #2d6a9f; background: #f6f9fc; }
+.upload-card.uploaded { border-color: #52c41a; border-style: solid; background: #f6ffed; }
+.upload-card .icon { font-size: 40px; margin-bottom: 10px; }
+.upload-card .title { font-size: 15px; font-weight: 600; color: #333; margin-bottom: 6px; }
+.upload-card .hint { font-size: 12px; color: #999; line-height: 1.6; }
+.upload-card .status { margin-top: 10px; font-size: 13px; }
+.upload-card .status.success { color: #52c41a; font-weight: 600; }
+.upload-card .status.error { color: #ff4d4f; }
+.upload-card input[type="file"] { display: none; }
+
+.upload-summary { margin-top: 24px; background: #fff; border-radius: 10px; padding: 20px 24px; display: none; }
+.upload-summary.visible { display: block; }
+.upload-summary h3 { font-size: 16px; margin-bottom: 12px; color: #333; }
+.upload-summary table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.upload-summary th, .upload-summary td {
+  padding: 8px 12px; text-align: left; border-bottom: 1px solid #f0f0f0;
+}
+.upload-summary th { background: #fafafa; font-weight: 600; color: #555; }
+
+/* Analysis tabs */
+.analysis-header {
+  background: #fff; border-radius: 10px; padding: 16px 24px; margin-bottom: 20px;
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+}
+.analysis-header .label { font-size: 14px; color: #555; font-weight: 600; }
+.analysis-header .date-range {
+  font-size: 13px; color: #2d6a9f; background: #e6f4ff; padding: 6px 14px; border-radius: 16px;
+}
+.analysis-header .info { font-size: 13px; color: #888; }
+.analysis-header .num-days {
+  font-size: 13px; color: #555; background: #f5f5f5; padding: 6px 14px; border-radius: 16px;
+}
+
+.accordion { margin-bottom: 8px; }
+.accordion-header {
+  background: #fff; border: 1px solid #e8e8e8; border-radius: 8px;
+  padding: 14px 20px; cursor: pointer; display: flex; align-items: center;
+  justify-content: space-between; transition: all 0.2s;
+  user-select: none;
+}
+.accordion-header:hover { border-color: #2d6a9f; box-shadow: 0 2px 6px rgba(45,106,159,0.1); }
+.accordion-header.active { border-color: #2d6a9f; border-radius: 8px 8px 0 0; background: #f6f9fc; }
+.accordion-header .hour-label { font-size: 16px; font-weight: 600; color: #333; }
+.accordion-header .forecast-tags { display: flex; gap: 10px; flex-wrap: wrap; }
+.accordion-header .forecast-tag {
+  font-size: 12px; padding: 3px 10px; border-radius: 12px; background: #f0f5ff;
+  color: #2d6a9f; font-weight: 500;
+}
+.accordion-header .arrow { font-size: 18px; color: #999; transition: transform 0.3s; }
+.accordion-header.active .arrow { transform: rotate(180deg); color: #2d6a9f; }
+
+.accordion-body {
+  display: none; background: #fff; border: 1px solid #e8e8e8; border-top: none;
+  border-radius: 0 0 8px 8px; padding: 20px;
+}
+.accordion-body.open { display: block; }
+.chart-container { min-height: 360px; }
+.chart-placeholder {
+  display: flex; align-items: center; justify-content: center;
+  height: 360px; color: #bbb; font-size: 14px;
+}
+
+.expand-all-bar {
+  margin-bottom: 16px; display: flex; gap: 10px;
+}
+.expand-all-bar button {
+  padding: 6px 16px; border: 1px solid #d9d9d9; border-radius: 6px;
+  background: #fff; cursor: pointer; font-size: 13px; color: #555; font-family: inherit;
+  transition: all 0.2s;
+}
+.expand-all-bar button:hover { border-color: #2d6a9f; color: #2d6a9f; }
+.hour-nav-btn {
+  padding: 4px 9px; border: 1px solid #e0e0e0; border-radius: 4px;
+  background: #fff; cursor: pointer; font-size: 12px; color: #666; font-family: inherit;
+  transition: all 0.15s; min-width: 30px;
+}
+.hour-nav-btn:hover { background: #2d6a9f; color: #fff; border-color: #2d6a9f; }
+
+.loading-overlay {
+  position: fixed; top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(255,255,255,0.85); display: none;
+  align-items: center; justify-content: center; z-index: 9999;
+}
+.loading-overlay.show { display: flex; }
+.loading-spinner { text-align: center; }
+.loading-spinner .spinner {
+  width: 40px; height: 40px; border: 4px solid #e8e8e8;
+  border-top-color: #2d6a9f; border-radius: 50%; animation: spin 0.8s linear infinite;
+  margin: 0 auto 12px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.loading-spinner p { font-size: 14px; color: #555; }
+
+@media (max-width: 900px) {
+  .upload-section { grid-template-columns: 1fr; }
+  .content { padding: 12px; }
+  .analysis-header { flex-direction: column; align-items: flex-start; }
+}
+
+/* ====== v3 Apple-style analysis workspace ====== */
+:root {
+  --sidebar-width: 136px;
+  --metric-row-height: clamp(360px, 32vw, 410px);
+  --apple-blue: #0071e3;
+  --apple-blue-soft: #e8f2ff;
+  --apple-bg: #f5f5f7;
+  --apple-card: rgba(255,255,255,0.88);
+  --apple-text: #1d1d1f;
+  --apple-secondary: #6e6e73;
+  --apple-border: rgba(0,0,0,0.08);
+  --apple-shadow: 0 12px 38px rgba(0,0,0,0.07);
+}
+body { background: var(--apple-bg); color: var(--apple-text); }
+.header {
+  background: rgba(255,255,255,0.82); color: var(--apple-text); padding: 15px 32px;
+  backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px);
+  box-shadow: none; border-bottom: 1px solid var(--apple-border); text-align: left;
+}
+.header h1 { font-size: 21px; letter-spacing: -0.4px; }
+.header p { display: none; }
+.tab-nav {
+  display: none;
+}
+.tab-btn { border: 0; border-radius: 999px; padding: 8px 16px; }
+.tab-btn.active { color: var(--apple-blue); background: var(--apple-blue-soft); border: 0; }
+.content { max-width: 1680px; padding: 14px 28px 32px; }
+.compact-upload {
+  display: grid; grid-template-columns: 285px minmax(0,1fr); align-items: center; gap: 14px;
+  margin-bottom: 14px; padding: 10px 12px; min-height: 72px;
+  background: rgba(255,255,255,.88); border: 1px solid rgba(255,255,255,.78); border-radius: 20px;
+  box-shadow: var(--apple-shadow); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+  position: relative; z-index: 60; overflow: visible;
+}
+.compact-upload-heading { display: flex; align-items: center; gap: 10px; min-width: 0; position: relative; }
+.compact-upload-title { display: grid; grid-template-columns: auto 1fr; column-gap: 8px; align-items: center; padding: 0 8px; }
+.compact-upload-title > span { grid-row: 1 / 3; font-size: 20px; }
+.compact-upload-title strong { font-size: 14px; }
+.compact-upload-title small { color: var(--apple-secondary); font-size: 11px; }
+.template-download { position: relative; z-index: 70; flex: 0 0 auto; }
+.template-download[open] { z-index: 100; }
+.template-download summary {
+  list-style: none; min-height: 34px; padding: 0 12px; display: inline-flex; align-items: center; gap: 5px;
+  color: var(--apple-blue); background: var(--apple-blue-soft); border: 1px solid rgba(0,113,227,.14);
+  border-radius: 11px; cursor: pointer; font-size: 12px; font-weight: 600; white-space: nowrap;
+  transition: background .18s ease, transform .18s ease, box-shadow .18s ease;
+}
+.template-download summary::-webkit-details-marker { display: none; }
+.template-download summary:hover { background: #dcecff; transform: translateY(-1px); box-shadow: 0 5px 12px rgba(0,113,227,.12); }
+.template-download summary:focus-visible { outline: 3px solid rgba(0,113,227,.2); outline-offset: 2px; }
+.template-download-menu {
+  position: absolute; z-index: 110; top: calc(100% + 8px); left: 0; width: 196px; padding: 6px;
+  display: grid; gap: 3px; background: rgba(255,255,255,.96); border: 1px solid var(--apple-border);
+  border-radius: 13px; box-shadow: 0 14px 34px rgba(0,0,0,.14); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px);
+}
+.template-download-menu a {
+  display: flex; align-items: center; gap: 8px; padding: 9px 10px; border-radius: 9px;
+  color: var(--apple-text); text-decoration: none; font-size: 12px; white-space: nowrap;
+}
+.template-download-menu a:hover { color: var(--apple-blue); background: var(--apple-blue-soft); }
+.compact-upload .upload-section { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
+.compact-upload .upload-card {
+  min-height: 50px; padding: 8px 12px; display: flex; flex-direction: row; align-items: center; justify-content: flex-start;
+  gap: 10px; text-align: left; border: 1px solid var(--apple-border); border-radius: 14px; background: #f5f5f7;
+}
+.compact-upload .upload-card:hover { border-color: var(--apple-blue); background: var(--apple-blue-soft); transform: translateY(-1px); }
+.compact-upload .upload-card.uploaded { border-color: rgba(22,163,74,.28); background: rgba(240,253,244,.9); }
+.compact-upload .upload-card .icon { margin: 0; font-size: 21px; }
+.compact-upload .upload-card .title { margin: 0 0 2px; font-size: 12px; }
+.compact-upload .upload-card .status { margin: 0; color: var(--apple-secondary); font-size: 11px; }
+.compact-upload .upload-card .status.success { color: #14843c; }
+.compact-upload .upload-summary { display: none !important; }
+.upload-empty {
+  min-height: 190px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px;
+  background: var(--apple-card); border-radius: 22px; box-shadow: var(--apple-shadow); color: var(--apple-secondary);
+}
+.upload-empty strong { color: var(--apple-text); font-size: 17px; }
+.analysis-shell { display: grid; gap: 16px; }
+.analysis-toolbar {
+  display: grid; grid-template-columns: var(--sidebar-width) minmax(250px,1fr) minmax(520px,2.4fr);
+  gap: 14px;
+}
+.control-panel, .hour-sidebar, .plot-workspace {
+  background: var(--apple-card); border: 1px solid rgba(255,255,255,0.7); border-radius: 22px;
+  box-shadow: var(--apple-shadow); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+}
+.control-panel { min-height: 104px; padding: 16px 18px; }
+.analysis-toolbar > .control-panel:first-child { padding-inline: 12px; }
+.control-title {
+  display: block;
+  color: var(--apple-secondary); font-size: 12px; font-weight: 600; letter-spacing: .06em;
+  text-transform: uppercase; margin-bottom: 11px;
+}
+.control-value { font-weight: 600; letter-spacing: -.2px; }
+.apple-select, .apple-date {
+  width: 100%; appearance: none; background: #f5f5f7; border: 1px solid transparent; border-radius: 12px;
+  color: var(--apple-text); font: inherit; font-size: 13px; padding: 9px 12px; outline: none; height: 38px;
+}
+.apple-select:focus, .apple-date:focus { border-color: var(--apple-blue); box-shadow: 0 0 0 3px rgba(0,113,227,.14); }
+.segmented-control { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; background: #eeeef0; padding: 3px; border-radius: 12px; height: 38px; }
+.segment-btn {
+  border: 0; background: transparent; border-radius: 9px; padding: 0 12px; color: var(--apple-secondary);
+  cursor: pointer; font: inherit; font-size: 13px; transition: .18s ease;
+}
+.segment-btn.active { color: var(--apple-text); background: #fff; box-shadow: 0 2px 8px rgba(0,0,0,.09); font-weight: 600; }
+.segment-btn:disabled { opacity: .48; cursor: not-allowed; font-size: 11px; letter-spacing: -.35px; white-space: nowrap; }
+.prediction-toggle { display: flex; align-items: center; gap: 10px; height: 38px; cursor: pointer; user-select: none; }
+.prediction-toggle input { position: absolute; opacity: 0; pointer-events: none; }
+.toggle-track { position: relative; width: 46px; height: 27px; flex: 0 0 46px; border-radius: 999px; background: #d2d2d7; transition: background .18s ease; }
+.toggle-track::after { content: ''; position: absolute; width: 23px; height: 23px; left: 2px; top: 2px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.2); transition: transform .18s ease; }
+.prediction-toggle input:checked + .toggle-track { background: var(--apple-blue); }
+.prediction-toggle input:checked + .toggle-track::after { transform: translateX(19px); }
+.prediction-toggle input:focus-visible + .toggle-track { box-shadow: 0 0 0 3px rgba(0,113,227,.2); }
+.toggle-copy { display: grid; min-width: 0; }
+.toggle-copy strong { color: var(--apple-text); font-size: 13px; font-weight: 600; }
+.toggle-copy small { color: var(--apple-secondary); font-size: 10px; white-space: nowrap; }
+.scatter-controls { display: grid; grid-template-columns: minmax(165px,.75fr) minmax(150px,.62fr) minmax(300px,1.4fr); gap: 12px; align-items: start; }
+.field-label { display: block; color: var(--apple-secondary); font-size: 11px; margin-bottom: 5px; }
+.number-with-unit { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; background: #f5f5f7; border: 1px solid transparent; border-radius: 12px; height: 38px; padding-right: 11px; }
+.number-with-unit:focus-within { border-color: var(--apple-blue); box-shadow: 0 0 0 3px rgba(0,113,227,.14); }
+.number-with-unit input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--apple-text); font: inherit; font-size: 13px; padding: 8px 10px; }
+.number-with-unit span { color: var(--apple-secondary); font-size: 12px; }
+.date-range-fields { display: grid; grid-template-columns: 1fr auto 1fr; align-items: end; gap: 8px; }
+.date-range-separator { color: var(--apple-secondary); padding-bottom: 9px; }
+.analysis-body {
+  display: grid; grid-template-columns: var(--sidebar-width) minmax(0,1fr); gap: 16px; align-items: stretch;
+  height: calc(var(--metric-row-height) + var(--metric-row-height) + 117px); min-height: 0;
+}
+.hour-sidebar {
+  min-height: 0; height: 100%; padding: 18px 12px; overflow: hidden;
+  display: grid; grid-template-rows: auto minmax(0,1fr);
+}
+.sidebar-heading { padding: 0 4px 12px; border-bottom: 1px solid var(--apple-border); margin-bottom: 12px; }
+.sidebar-heading strong { display: block; font-size: 17px; }
+.sidebar-heading span { color: var(--apple-secondary); font-size: 11px; white-space: nowrap; }
+.hour-grid {
+  min-height: 0; overflow-y: auto; overscroll-behavior: contain; align-content: start;
+  display: grid; grid-template-columns: 1fr; gap: 6px; padding-right: 3px;
+  scrollbar-width: thin; scrollbar-color: rgba(110,110,115,.28) transparent;
+}
+.hour-grid::-webkit-scrollbar { width: 5px; }
+.hour-grid::-webkit-scrollbar-thumb { background: rgba(110,110,115,.28); border-radius: 999px; }
+.hour-chip {
+  border: 0; border-radius: 11px; padding: 9px 3px; background: #f2f2f4; color: var(--apple-secondary);
+  cursor: pointer; font: inherit; font-size: 12px; transition: .18s ease;
+}
+.hour-chip:hover { background: var(--apple-blue-soft); color: var(--apple-blue); }
+.hour-chip.active { background: var(--apple-blue); color: #fff; box-shadow: 0 5px 14px rgba(0,113,227,.24); font-weight: 600; }
+.plot-workspace { min-width: 0; height: 100%; padding: 17px 18px; overflow: hidden; }
+.plot-toolbar { display: flex; justify-content: space-between; gap: 14px; align-items: center; padding: 0 4px 12px; }
+.plot-title strong { display: block; font-size: 18px; letter-spacing: -.2px; }
+.plot-title span { color: var(--apple-secondary); font-size: 12px; }
+.chart-legend { display: flex; align-items: center; justify-content: flex-end; gap: 14px; flex-wrap: wrap; color: var(--apple-secondary); font-size: 12px; }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.legend-dot { width: 9px; height: 9px; border-radius: 50%; background: #16a34a; }
+.legend-dot.orange { background: #ff3b30; }
+.legend-dot.gray { background: #8e8e93; }
+.legend-dot.cyan { background: #0071e3; }
+.legend-star { display:inline-block; color:#d4a017; font-size:17px; line-height:13px; transform:translateY(-1px); }
+.legend-star.purple { color:#7c3aed; }
+.legend-cross, .legend-square { display:inline-block; position:relative; width:13px; height:13px; color:#14843c; flex:0 0 auto; }
+.legend-cross::before, .legend-cross::after { content:""; position:absolute; background:currentColor; border-radius:1px; }
+.legend-cross::before { width:11px; height:1.5px; left:1px; top:5.75px; }
+.legend-cross::after { width:1.5px; height:11px; left:5.75px; top:1px; }
+.legend-square { border:1.5px solid currentColor; border-radius:2px; }
+.chart-stage { min-height: 0; border-top: 1px solid var(--apple-border); padding-top: 14px; }
+.metric-grid {
+  display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); grid-template-rows: repeat(2,var(--metric-row-height));
+  gap: 14px; min-height: 0;
+}
+.metric-card {
+  min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: auto minmax(0,1fr);
+  background: rgba(255,255,255,.96); border: 1px solid rgba(0,0,0,.075); border-radius: 18px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.055); padding: 14px 10px 8px;
+}
+.metric-card h3 { text-align: center; font-size: 13px; font-weight: 600; line-height: 20px; color: var(--apple-text); }
+.metric-card-new-energy { grid-column: 1; grid-row: 1; }
+.metric-card-rain { grid-column: 2; grid-row: 1; }
+.metric-card-wind { grid-column: 1; grid-row: 2; }
+.metric-card-solar { grid-column: 2; grid-row: 2; }
+.metric-card-temp { grid-column: 3; grid-row: 1 / 3; }
+.metric-plot { width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.metric-plot .hoverlayer .hovertext { filter: drop-shadow(0 8px 16px rgba(0,0,0,.16)); }
+@media (max-width: 900px) {
+  .analysis-toolbar { grid-template-columns: 1fr 1fr; }
+  .analysis-toolbar .scatter-panel { grid-column: 1 / -1; }
+}
+@media (max-width: 760px) {
+  .content { padding: 12px; }
+  .analysis-toolbar, .analysis-body { grid-template-columns: 1fr; }
+  .analysis-body { height: auto; }
+  .hour-sidebar { height: 420px; }
+  .plot-workspace { height: auto; overflow: visible; }
+  .scatter-controls { grid-template-columns: 1fr; }
+  .compact-upload { grid-template-columns: 1fr; }
+  .compact-upload .upload-section { grid-template-columns: 1fr; }
+  .metric-grid { grid-template-columns: 1fr; grid-template-rows: none; }
+  .metric-card-new-energy, .metric-card-rain, .metric-card-wind, .metric-card-solar, .metric-card-temp { grid-column: 1; grid-row: auto; min-height: 380px; }
+}
+
+/* ====== v5 prediction & methodology workspace ====== */
+.workspace-nav {
+  display: flex; align-items: center; gap: 5px; width: fit-content; margin: 0 0 14px;
+  padding: 4px; border-radius: 14px; background: rgba(255,255,255,.86); border: 1px solid var(--apple-border);
+  box-shadow: 0 7px 24px rgba(0,0,0,.055); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+}
+.workspace-nav button {
+  min-height: 36px; padding: 0 15px; border: 0; border-radius: 10px; background: transparent;
+  color: var(--apple-secondary); font: inherit; font-size: 13px; cursor: pointer; transition: .18s ease;
+}
+.workspace-nav button:hover { color: var(--apple-blue); background: var(--apple-blue-soft); }
+.workspace-nav button.active { color: #fff; background: var(--apple-blue); font-weight: 600; box-shadow: 0 5px 14px rgba(0,113,227,.22); }
+.workspace-nav button:disabled { opacity: .42; cursor: not-allowed; background: transparent; color: var(--apple-secondary); }
+.prediction-shell, .method-shell { display: grid; gap: 14px; }
+.prediction-hero, .prediction-controls, .prediction-card, .prediction-chart-card, .prediction-table-card,
+.method-hero, .method-card, .method-answer, .method-faq details {
+  background: var(--apple-card); border: 1px solid rgba(255,255,255,.72); border-radius: 22px;
+  box-shadow: var(--apple-shadow); backdrop-filter: blur(22px); -webkit-backdrop-filter: blur(22px);
+}
+.prediction-hero { padding: 24px 26px; display: flex; justify-content: space-between; gap: 22px; align-items: center; }
+.prediction-eyebrow, .method-eyebrow { color: var(--apple-blue); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.prediction-hero h2, .method-hero h2 { margin-top: 7px; font-size: clamp(24px,3vw,36px); letter-spacing: -.8px; line-height: 1.15; }
+.prediction-hero p, .method-hero p { max-width: 850px; margin-top: 9px; color: var(--apple-secondary); font-size: 13px; line-height: 1.75; }
+.model-badge { flex: 0 0 auto; padding: 11px 14px; border-radius: 14px; color: #0c6b36; background: #ecfdf3; border: 1px solid #c7f0d7; font-size: 12px; font-weight: 650; }
+.prediction-controls { padding: 15px 18px; display: grid; grid-template-columns: 1.15fr 1fr 1fr auto; gap: 12px; align-items: end; }
+.prediction-controls label { min-width: 0; }
+.label-with-help { display: flex; align-items: center; gap: 5px; width: fit-content; }
+.help-tooltip {
+  position: relative; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px;
+  flex: 0 0 16px; border: 1px solid #b8c0cc; border-radius: 50%; color: #667085; background: #fff;
+  font-size: 10px; font-weight: 750; line-height: 1; cursor: help; outline: none;
+}
+.help-tooltip:hover, .help-tooltip:focus { color: #fff; border-color: var(--apple-blue); background: var(--apple-blue); }
+.help-tooltip-content {
+  position: absolute; left: 50%; bottom: calc(100% + 9px); z-index: 150; width: min(280px,calc(100vw - 48px));
+  padding: 10px 12px; border: 1px solid rgba(0,0,0,.1); border-radius: 11px; color: #fff; background: rgba(29,29,31,.96);
+  box-shadow: 0 10px 28px rgba(0,0,0,.2); font-size: 11px; font-weight: 400; line-height: 1.65; text-align: left;
+  opacity: 0; visibility: hidden; pointer-events: none; transform: translate(-50%,4px); transition: opacity .16s ease,transform .16s ease,visibility .16s;
+}
+.help-tooltip-content::after {
+  content: ''; position: absolute; left: 50%; top: 100%; transform: translateX(-50%); border: 6px solid transparent; border-top-color: rgba(29,29,31,.96);
+}
+.help-tooltip:hover .help-tooltip-content, .help-tooltip:focus .help-tooltip-content, .help-tooltip:focus-within .help-tooltip-content {
+  opacity: 1; visibility: visible; transform: translate(-50%,0);
+}
+.primary-btn {
+  height: 38px; padding: 0 18px; border: 0; border-radius: 12px; color: #fff; background: var(--apple-blue);
+  font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; box-shadow: 0 6px 15px rgba(0,113,227,.22);
+}
+.prediction-summary { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px; }
+.prediction-card { padding: 17px 18px; min-height: 116px; }
+.prediction-card span { color: var(--apple-secondary); font-size: 11px; }
+.prediction-card strong { display: block; margin: 9px 0 5px; font-size: 25px; letter-spacing: -.5px; }
+.prediction-card small { color: var(--apple-secondary); font-size: 11px; line-height: 1.45; }
+.prediction-card.negative strong { color: #d92d20; }
+.prediction-card.positive strong { color: #15803d; }
+.prediction-card.warning strong { color: #b45309; }
+.prediction-chart-card { padding: 18px; }
+.prediction-section-title { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 10px; }
+.prediction-section-title h3 { font-size: 17px; letter-spacing: -.25px; }
+.prediction-section-title p { margin-top: 4px; color: var(--apple-secondary); font-size: 11px; line-height: 1.55; }
+.prediction-chart { width: 100%; height: 430px; }
+.prediction-table-card { padding: 18px; overflow: hidden; }
+.prediction-table-wrap { overflow: auto; max-height: 610px; border: 1px solid var(--apple-border); border-radius: 15px; }
+.prediction-table { width: 100%; border-collapse: collapse; min-width: 990px; font-size: 12px; }
+.prediction-table th { position: sticky; top: 0; z-index: 2; padding: 11px 10px; background: #f5f5f7; color: var(--apple-secondary); text-align: right; font-weight: 650; white-space: nowrap; }
+.prediction-table th:first-child, .prediction-table td:first-child, .prediction-table th:last-child, .prediction-table td:last-child { text-align: left; }
+.prediction-table td { padding: 10px; text-align: right; border-top: 1px solid var(--apple-border); white-space: nowrap; }
+.prediction-table tr:hover td { background: #f7fbff; }
+.direction-pill, .regime-pill, .confidence-pill { display: inline-flex; align-items: center; justify-content: center; min-width: 52px; padding: 4px 8px; border-radius: 999px; font-size: 11px; font-weight: 650; }
+.direction-pill.positive { color: #147a3d; background: #eaf9f0; }
+.direction-pill.negative { color: #c43228; background: #fff0ee; }
+.direction-pill.neutral { color: #6e6e73; background: #eeeeF1; }
+.regime-pill.high { color: #b42318; background: #fff0ed; }
+.regime-pill.low { color: #175cd3; background: #eff6ff; }
+.regime-pill.normal { color: #4b5563; background: #f3f4f6; }
+.confidence-pill.high { color: #147a3d; background: #eaf9f0; }
+.confidence-pill.medium { color: #9a6700; background: #fff7dc; }
+.confidence-pill.low { color: #b42318; background: #fff0ed; }
+.prediction-empty { padding: 52px 24px; text-align: center; color: var(--apple-secondary); }
+.prediction-empty strong { display: block; color: var(--apple-text); font-size: 18px; margin-bottom: 7px; }
+.method-hero { padding: 28px 30px; background: linear-gradient(145deg,rgba(255,255,255,.96),rgba(233,244,255,.9)); }
+.method-answer { padding: 24px 26px; border-left: 5px solid var(--apple-blue); }
+.method-answer h3 { font-size: 18px; margin-bottom: 9px; }
+.method-answer p { color: #3f3f46; font-size: 14px; line-height: 1.85; }
+.method-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.method-card { padding: 22px; }
+.method-step { display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; border-radius: 9px; color: #fff; background: var(--apple-blue); font-size: 12px; font-weight: 700; }
+.method-card h3 { display: inline; margin-left: 8px; font-size: 16px; }
+.method-card p, .method-card li { color: var(--apple-secondary); font-size: 13px; line-height: 1.75; }
+.method-card p { margin-top: 12px; }
+.method-card ul { margin: 10px 0 0 20px; }
+.method-weight-card { grid-column: 1 / -1; }
+.method-weight-table-wrap { margin-top: 14px; overflow-x: auto; border: 1px solid var(--apple-border); border-radius: 14px; }
+.method-weight-table { width: 100%; min-width: 760px; border-collapse: collapse; font-size: 12px; }
+.method-weight-table th, .method-weight-table td { padding: 9px 11px; border-bottom: 1px solid #ececf1; text-align: center; white-space: nowrap; }
+.method-weight-table th { background: #f5f5f7; color: #52525b; font-weight: 650; }
+.method-weight-table th:first-child, .method-weight-table td:first-child { position: sticky; left: 0; z-index: 1; text-align: left; background: #fff; }
+.method-weight-table th:first-child { z-index: 2; background: #f5f5f7; }
+.method-weight-table tbody tr:last-child td { border-bottom: 0; }
+.method-weight-table td:nth-child(n+2):nth-child(-n+4) { font-variant-numeric: tabular-nums; color: #1d1d1f; font-weight: 600; }
+.method-weight-table .weight-focus { color: var(--apple-blue); background: #f2f8ff; }
+.method-equation { margin-top: 12px; padding: 13px 14px; border-radius: 13px; background: #f5f5f7; color: #1d1d1f; font: 600 13px ui-monospace,SFMono-Regular,Menlo,monospace; overflow-x: auto; }
+.method-flow { display: grid; grid-template-columns: repeat(5,minmax(120px,1fr)); gap: 10px; align-items: stretch; }
+.method-flow div { position: relative; padding: 15px 12px; border-radius: 15px; background: #fff; border: 1px solid var(--apple-border); text-align: center; font-size: 12px; line-height: 1.5; }
+.method-flow div:not(:last-child)::after { content: '→'; position: absolute; right: -12px; top: 50%; transform: translateY(-50%); z-index: 2; color: var(--apple-blue); font-weight: 800; }
+.method-faq { display: grid; gap: 9px; }
+.method-faq details { padding: 0 18px; }
+.method-faq summary { cursor: pointer; padding: 16px 2px; font-size: 14px; font-weight: 650; }
+.method-faq details p { padding: 0 2px 17px; color: var(--apple-secondary); font-size: 13px; line-height: 1.75; }
+.method-note { padding: 14px 16px; border-radius: 15px; color: #765600; background: #fff9df; border: 1px solid #f2df8d; font-size: 12px; line-height: 1.7; }
+@media (max-width: 900px) {
+  .prediction-controls { grid-template-columns: 1fr 1fr; }
+  .prediction-summary { grid-template-columns: 1fr 1fr; }
+  .method-flow { grid-template-columns: 1fr; }
+  .method-flow div:not(:last-child)::after { content: '↓'; right: 50%; top: auto; bottom: -16px; transform: translateX(50%); }
+}
+@media (max-width: 640px) {
+  .workspace-nav { width: 100%; overflow-x: auto; }
+  .workspace-nav button { flex: 1 0 auto; }
+  .prediction-hero { align-items: flex-start; flex-direction: column; }
+  .prediction-controls, .prediction-summary, .method-grid { grid-template-columns: 1fr; }
+  .prediction-chart { height: 360px; }
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>广东电力现货价差分析工具（基于天气）</h1>
+</div>
+
+<div class="tab-nav" id="tabNav">
+  <button class="tab-btn active" data-tab="upload">📁 上传文件</button>
+</div>
+
+<div class="content" id="contentArea"></div>
+
+<div class="loading-overlay" id="loadingOverlay">
+  <div class="loading-spinner">
+    <div class="spinner"></div>
+    <p id="loadingText">正在处理数据...</p>
+  </div>
+</div>
+
+<script>
+// ====== 全局状态 ======
+let histData = null;        // Map<string, Map<number, DataPoint>>
+let forecastData = null;    // Map<string, Map<number, ForecastPoint>>
+let parsedTargetDates = []; // string[] "0618", "0619", "0620"
+let targetDateFullDates = new Map(); // Map<"0618", "2026-06-18">
+let workspaceView = 'upload'; // upload | prediction | analysis | method
+let predictionSettings = { analogCount: 48, deadband: 10 };
+let predictionCache = new Map();
+
+// 中国大陆法定节假日与调休工作日（国务院办公厅年度放假通知）。
+// 官方例外优先于自然星期：调休工作日即使是周日也按工作日；法定假期即使是周六也按节假日。
+const CHINA_HOLIDAY_CALENDAR = {
+  2025: {
+    holidays: [
+      '2025-01-01',
+      '2025-01-28', '2025-01-29', '2025-01-30', '2025-01-31', '2025-02-01', '2025-02-02', '2025-02-03', '2025-02-04',
+      '2025-04-04', '2025-04-05', '2025-04-06',
+      '2025-05-01', '2025-05-02', '2025-05-03', '2025-05-04', '2025-05-05',
+      '2025-05-31', '2025-06-01', '2025-06-02',
+      '2025-10-01', '2025-10-02', '2025-10-03', '2025-10-04', '2025-10-05', '2025-10-06', '2025-10-07', '2025-10-08'
+    ],
+    adjustedWorkdays: ['2025-01-26', '2025-02-08', '2025-04-27', '2025-09-28', '2025-10-11']
+  },
+  2026: {
+    holidays: [
+      '2026-01-01', '2026-01-02', '2026-01-03',
+      '2026-02-15', '2026-02-16', '2026-02-17', '2026-02-18', '2026-02-19', '2026-02-20', '2026-02-21', '2026-02-22', '2026-02-23',
+      '2026-04-04', '2026-04-05', '2026-04-06',
+      '2026-05-01', '2026-05-02', '2026-05-03', '2026-05-04', '2026-05-05',
+      '2026-06-19', '2026-06-20', '2026-06-21',
+      '2026-09-25', '2026-09-26', '2026-09-27',
+      '2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05', '2026-10-06', '2026-10-07'
+    ],
+    adjustedWorkdays: ['2026-01-04', '2026-02-14', '2026-02-28', '2026-05-09', '2026-09-20', '2026-10-10']
+  }
+};
+let renderedHours = {};     // { "0618": Set<number>, ... }
+let currentTab = 'upload';
+let showScatterPrediction = true;
+let scatterColorMode = 'tempTrend'; // distance | tempTrend
+let temperatureTrendThreshold = 0.4; // 当日日均温与前两日日均温均值的差异阈值（°C）
+let analysisFilters = {}; // { "0618": { startDate, endDate, hour } }
+let hourScrollPositions = {}; // 按标的日保留时段列表的滚动位置
+
+// 列索引缓存（历史数据）
+let histCols = { date: -1, hour: -1, daPrice: -1, rtPrice: -1, price: -1, wind: -1, solar: -1, temp: -1, rain: -1 };
+
+// ====== DOM引用缓存 ======
+const contentArea = document.getElementById('contentArea');
+const tabNav = document.getElementById('tabNav');
+const loadingOverlay = document.getElementById('loadingOverlay');
+const loadingText = document.getElementById('loadingText');
+
+// ====== Tab导航 ======
+tabNav.addEventListener('click', (e) => {
+  const btn = e.target.closest('.tab-btn');
+  if (!btn || btn.classList.contains('disabled')) return;
+  const tab = btn.dataset.tab;
+  switchTab(tab);
+});
+
+function switchTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  const targetBtn = document.querySelector(`.tab-btn[data-tab="${tab}"]`);
+  if (targetBtn) targetBtn.classList.add('active');
+
+  if (tab === 'upload') {
+    workspaceView = 'upload';
+    renderUploadTab();
+  } else if (workspaceView === 'prediction') {
+    renderPredictionPage(tab);
+  } else {
+    workspaceView = 'analysis';
+    renderAnalysisTab(tab);
+  }
+}
+
+function renderWorkspaceNavHTML(activeView = workspaceView) {
+  return `<nav class="workspace-nav" aria-label="工具功能导航">
+    <button class="${activeView === 'analysis' ? 'active' : ''}" onclick="showWorkspace('analysis')">价差分析</button>
+    <button class="${activeView === 'prediction' ? 'active' : ''}" onclick="showWorkspace('prediction')">价差预测</button>
+    <button class="${activeView === 'method' ? 'active' : ''}" onclick="showWorkspace('method')">预测逻辑</button>
+  </nav>`;
+}
+
+function showWorkspace(view) {
+  if (view === 'method') {
+    workspaceView = 'method';
+    renderMethodPage();
+    return;
+  }
+  if (!histData || !forecastData || parsedTargetDates.length === 0) {
+    workspaceView = 'upload';
+    renderUploadTab();
+    return;
+  }
+  if (!forecastData.has(currentTab)) currentTab = parsedTargetDates[0];
+  workspaceView = view === 'analysis' ? 'analysis' : 'prediction';
+  if (workspaceView === 'analysis') renderAnalysisTab(currentTab);
+  else renderPredictionPage(currentTab);
+}
+
+// ====== 加载遮罩 ======
+function showLoading(msg) { loadingText.textContent = msg; loadingOverlay.classList.add('show'); }
+function hideLoading() { loadingOverlay.classList.remove('show'); }
+
+// ====== 渲染上传Tab ======
+function renderCompactUploadHTML() {
+  return `<section class="compact-upload" aria-label="数据文件上传">
+    <div class="compact-upload-heading">
+      <div class="compact-upload-title"><span>📁</span><strong>数据文件</strong><small>点击任一项可重新上传</small></div>
+      <details class="template-download">
+        <summary aria-label="下载 Excel 模板">模板下载⌄</summary>
+        <div class="template-download-menu">
+          <a href="./Template_History_Dld.xlsx" download="Template_History_Dld.xlsx">📊 历史参考模板</a>
+          <a href="./Template_ForecastWeather_Dld.xlsx" download="Template_ForecastWeather_Dld.xlsx">🌤️ 天气预测模板</a>
+        </div>
+      </details>
+    </div>
+    <div class="upload-section">
+      <div class="upload-card ${histData ? 'uploaded' : ''}" id="cardHist" onclick="document.getElementById('fileHist').click()"><div class="icon">📊</div><div class="upload-copy"><div class="title">历史参考</div><div class="status ${histData ? 'success' : ''}" id="statusHist">${histData ? '✅ 已加载' : '选择文件'}</div></div><input type="file" id="fileHist" accept=".xlsx,.xls" onchange="handleHistFile(this)"></div>
+      <div class="upload-card ${forecastData ? 'uploaded' : ''}" id="cardForecast" onclick="document.getElementById('fileForecast').click()"><div class="icon">🌤️</div><div class="upload-copy"><div class="title">天气预测</div><div class="status ${forecastData ? 'success' : ''}" id="statusForecast">${forecastData ? '✅ 已加载' : '选择文件'}</div></div><input type="file" id="fileForecast" accept=".xlsx,.xls" onchange="handleForecastFile(this)"></div>
+    </div>
+    <div class="upload-summary" id="uploadSummary"><span id="sumHistStatus"></span><span id="sumHistInfo"></span><span id="sumForecastStatus"></span><span id="sumForecastInfo"></span></div>
+  </section>`;
+}
+
+function renderUploadTab() {
+  contentArea.innerHTML = renderWorkspaceNavHTML('upload') + renderCompactUploadHTML() + '<div class="upload-empty"><strong>上传历史参考和天气预测文件后即可开始预测</strong><span>也可以先打开“预测逻辑”，了解模型如何工作</span></div>';
+  updateUploadSummary();
+}
+
+function getHistSummary() {
+  if (!histData) return '-';
+  let days = histData.size;
+  let hours = 0;
+  for (let [_, hmap] of histData) hours += hmap.size;
+  return `${days} 天, ${hours} 条记录`;
+}
+function getForecastSummary() {
+  if (!forecastData) return '-';
+  let dates = Array.from(forecastData.keys()).map(code => targetDateFullDates.get(code) || code).join(', ');
+  return `${forecastData.size} 个标的日 (${dates})`;
+}
+
+// ====== 文件解析：历史参考文件 ======
+async function handleHistFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  showLoading('正在解析历史参考文件...');
+  try {
+    const data = await readFileAsArrayBuffer(file);
+    const wb = XLSX.read(data, { type: 'array' });
+    const sheetName = wb.SheetNames.find(n => String(n).trim().toLowerCase() === 'history') || wb.SheetNames[0];
+    if (!sheetName) throw new Error('工作簿中没有可读取的工作表');
+    const ws = wb.Sheets[sheetName];
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null });
+
+    if (rows.length < 2) throw new Error('数据行数不足');
+
+    // 查找列索引
+    const header = rows[0];
+    histCols = findHistColumns(header);
+
+    const requiredHistKeys = ['date', 'hour', 'daPrice', 'rtPrice', 'wind', 'solar', 'temp', 'rain'];
+    const missingCols = Object.entries(histCols).filter(([key, index]) => requiredHistKeys.includes(key) && index < 0).map(([key]) => ({
+      date: 'Date', hour: 'Hour', daPrice: 'DA_Price', rtPrice: 'RT_Price', wind: 'Wind', solar: 'Solar',
+      temp: 'Temperature', rain: 'Precipitation'
+    })[key]);
+    if (missingCols.length > 0) {
+      throw new Error(`缺少必需列：${missingCols.join('、')}。表头: ${header.slice(0, 20).join(', ')}`);
+    }
+
+    // 解析数据行
+    const rawMap = new Map(); // dateStr -> Map<hour, { spread, price, wind, solar, temp, rain }>
+    for (let i = 1; i < rows.length; i++) {
+      const row = rows[i];
+      if (!row || row.length === 0) continue;
+      const dateVal = row[histCols.date];
+      const hourVal = row[histCols.hour];
+      if (dateVal == null || hourVal == null) continue;
+
+      const dateStr = parseDate(dateVal);
+      const hour = parseInt(hourVal);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || isNaN(hour) || hour < 1 || hour > 24) continue;
+
+      const daPrice = parseFloat(row[histCols.daPrice]);
+      const rtPrice = parseFloat(row[histCols.rtPrice]);
+      const spread = calculateSpotSpread(daPrice, rtPrice);
+      const price = daPrice;
+      const wind = histCols.wind >= 0 ? parseFloat(row[histCols.wind]) : NaN;
+      const solar = histCols.solar >= 0 ? parseFloat(row[histCols.solar]) : NaN;
+      const temp = histCols.temp >= 0 ? parseFloat(row[histCols.temp]) : NaN;
+      const rain = histCols.rain >= 0 ? parseFloat(row[histCols.rain]) : NaN;
+      if (!isFinite(daPrice) || !isFinite(rtPrice) || !isFinite(spread)) continue;
+      const dayType = getChinaDayType(dateStr);
+      const weekday = getWeekdayLabel(dateStr, dayType);
+
+      if (!rawMap.has(dateStr)) rawMap.set(dateStr, new Map());
+      rawMap.get(dateStr).set(hour, {
+        spread, price, daPrice, rtPrice, wind, solar, temp, rain,
+        isHoliday: dayType === 'holiday',
+        weekday
+      });
+    }
+
+    // 线性插值填充缺失值
+    histData = interpolateHistData(rawMap);
+    predictionCache.clear();
+    if (histData.size === 0) {
+      throw new Error('未解析到有效历史记录，请检查 Date、Hour、DA_Price 和 RT_Price 列');
+    }
+
+    // 更新UI
+    document.getElementById('cardHist').classList.add('uploaded');
+    document.getElementById('statusHist').textContent = '✅ 已加载';
+    document.getElementById('statusHist').className = 'status success';
+    updateUploadSummary();
+    checkAllUploaded();
+
+    hideLoading();
+  } catch (err) {
+    hideLoading();
+    document.getElementById('statusHist').textContent = '❌ ' + err.message;
+    document.getElementById('statusHist').className = 'status error';
+    alert('解析历史参考文件失败：' + err.message);
+  }
+}
+
+function findHistColumns(header) {
+  const cols = { date: -1, hour: -1, daPrice: -1, rtPrice: -1, price: -1, wind: -1, solar: -1, temp: -1, rain: -1 };
+  const names = {
+    date: ['date', '日期'], hour: ['hour', '时刻', '小时'],
+    daPrice: ['da_price', 'daprice', '日前出清电价', '日前电价'],
+    rtPrice: ['rt_price', 'rtprice', '实时出清电价', '实时电价'],
+    wind: ['wind', '风速'], solar: ['solar', '光照', '辐照度'],
+    temp: ['temperature', '温度'], rain: ['precipitation', '降水', '降雨']
+  };
+  const normalizedHeader = header.map(h => String(h || '').trim().toLowerCase().replace(/\s+/g, ''));
+  for (let [key, aliases] of Object.entries(names)) {
+    const exactIndex = normalizedHeader.findIndex(h => aliases.includes(h));
+    if (exactIndex >= 0) cols[key] = exactIndex;
+  }
+  cols.price = cols.daPrice;
+  return cols;
+}
+
+function calculateSpotSpread(daPrice, rtPrice) {
+  const da = Number(daPrice);
+  const rt = Number(rtPrice);
+  return Number.isFinite(da) && Number.isFinite(rt) ? da - rt : NaN;
+}
+
+function getChinaDayType(dateStr) {
+  const year = Number(String(dateStr).slice(0, 4));
+  const calendar = CHINA_HOLIDAY_CALENDAR[year];
+  if (calendar && calendar.adjustedWorkdays.includes(dateStr)) return 'adjusted-workday';
+  if (calendar && calendar.holidays.includes(dateStr)) return 'holiday';
+  return new Date(`${dateStr}T00:00:00`).getDay() === 0 ? 'sunday' : 'workday';
+}
+
+function getWeekdayLabel(dateStr, knownDayType = getChinaDayType(dateStr)) {
+  const weekday = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][new Date(`${dateStr}T00:00:00`).getDay()] || '';
+  if (knownDayType === 'holiday') return `${weekday} · 节假日`;
+  if (knownDayType === 'adjusted-workday') return `${weekday} · 调休工作日`;
+  return weekday;
+}
+
+function parseDate(val) {
+  if (val == null) return '';
+  // JavaScript Date object (XLSX.js default mode)
+  if (val instanceof Date && !isNaN(val)) {
+    return `${val.getFullYear()}-${String(val.getMonth()+1).padStart(2,'0')}-${String(val.getDate()).padStart(2,'0')}`;
+  }
+  // Excel serial date number
+  if (typeof val === 'number') {
+    const d = XLSX.SSF.parse_date_code(val);
+    return `${d.y}-${String(d.m).padStart(2, '0')}-${String(d.d).padStart(2, '0')}`;
+  }
+  // String date
+  let s = String(val).trim();
+  const m1 = s.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (m1) return `${m1[1]}-${String(parseInt(m1[2])).padStart(2,'0')}-${String(parseInt(m1[3])).padStart(2,'0')}`;
+  const m2 = s.match(/(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/);
+  if (m2) return `${m2[3]}-${String(parseInt(m2[1])).padStart(2,'0')}-${String(parseInt(m2[2])).padStart(2,'0')}`;
+  return s;
+}
+
+function interpolateHistData(rawMap) {
+  // 获取所有日期并排序
+  const allDates = Array.from(rawMap.keys()).sort();
+  if (allDates.length === 0) return rawMap;
+
+  const result = new Map();
+
+  for (let i = 0; i < allDates.length; i++) {
+    const date = allDates[i];
+    const hmap = rawMap.get(date);
+    const newHmap = new Map();
+    const prevDate = i > 0 ? allDates[i - 1] : null;
+    const nextDate = i < allDates.length - 1 ? allDates[i + 1] : null;
+
+    for (let h = 1; h <= 24; h++) {
+      if (hmap.has(h)) {
+        const pt = hmap.get(h);
+        // 修复单点NaN
+        newHmap.set(h, {
+          spread: pt.spread,
+          price: isNaN(pt.price) ? null : pt.price,
+          daPrice: isNaN(pt.daPrice) ? null : pt.daPrice,
+          rtPrice: isNaN(pt.rtPrice) ? null : pt.rtPrice,
+          wind: isNaN(pt.wind) ? null : pt.wind,
+          solar: isNaN(pt.solar) ? null : pt.solar,
+          temp: isNaN(pt.temp) ? null : pt.temp,
+          rain: isNaN(pt.rain) ? null : pt.rain,
+          isHoliday: pt.isHoliday,
+          weekday: pt.weekday
+        });
+      } else {
+        newHmap.set(h, null); // 标记为缺失
+      }
+    }
+
+    // 对每个天气变量进行插值
+    const weatherKeys = ['wind', 'solar', 'temp', 'rain'];
+    for (let key of weatherKeys) {
+      const filled = new Map();
+      // 先从前一个日期同小时获取值
+      for (let h = 1; h <= 24; h++) {
+        const pt = newHmap.get(h);
+        if (pt && pt[key] != null) {
+          filled.set(h, pt[key]);
+        }
+      }
+
+      for (let h = 1; h <= 24; h++) {
+        const pt = newHmap.get(h);
+        if (!pt || pt[key] == null) {
+          // 查找相邻非空值进行线性插值
+          let lo = h - 1, hi = h + 1;
+          let loV = null, hiV = null, loH = null, hiH = null;
+
+          while (lo >= 1 && loV == null) {
+            if (newHmap.has(lo) && newHmap.get(lo) && newHmap.get(lo)[key] != null) {
+              loV = newHmap.get(lo)[key]; loH = lo;
+            }
+            lo--;
+          }
+          while (hi <= 24 && hiV == null) {
+            if (newHmap.has(hi) && newHmap.get(hi) && newHmap.get(hi)[key] != null) {
+              hiV = newHmap.get(hi)[key]; hiH = hi;
+            }
+            hi++;
+          }
+
+          let interpVal = null;
+          if (loV != null && hiV != null) {
+            interpVal = loV + (hiV - loV) * (h - loH) / (hiH - loH);
+          } else if (loV != null) {
+            interpVal = loV; // 后向填充
+          } else if (hiV != null) {
+            interpVal = hiV; // 前向填充
+          }
+
+          if (interpVal != null) {
+            if (!pt) {
+              newHmap.set(h, { spread: NaN, price: null, daPrice: null, rtPrice: null, wind: null, solar: null, temp: null, rain: null, isHoliday: false, weekday: '' });
+            }
+            newHmap.get(h)[key] = interpVal;
+          }
+        }
+      }
+    }
+
+    // 清理：移除完全没有价差的条目，但保留插值后的天气数据
+    // 对于同一个日期，如果某小时没有价差但有天气数据，保留天气数据
+    const cleanHmap = new Map();
+    for (let h = 1; h <= 24; h++) {
+      const pt = newHmap.get(h);
+      if (pt && !isNaN(pt.spread)) {
+        cleanHmap.set(h, pt);
+      }
+    }
+
+    if (cleanHmap.size > 0) {
+      result.set(date, cleanHmap);
+    }
+  }
+
+  return result;
+}
+
+/* ====== 旧版双预测文件宽表解析器（v3.4 已停用，保留仅供迁移参考） ======
+let pendingForecastLeft = null; // { wind: Map, solar: Map }
+let pendingForecastRight = null; // { temp: Map, rain: Map }
+
+async function handleWindFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  showLoading('正在解析风电光伏预测文件...');
+  try {
+    const data = await readFileAsArrayBuffer(file);
+    const wb = XLSX.read(data, { type: 'array' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null });
+
+    if (rows.length < 4) throw new Error('数据行数不足，期望≥4行');
+
+    pendingForecastLeft = parseForecastSheet(rows, 'wind', 'solar');
+    document.getElementById('cardWind').classList.add('uploaded');
+    document.getElementById('statusWind').textContent = '✅ 已加载';
+    document.getElementById('statusWind').className = 'status success';
+
+    tryMergeForecast();
+    hideLoading();
+  } catch (err) {
+    hideLoading();
+    document.getElementById('statusWind').textContent = '❌ ' + err.message;
+    document.getElementById('statusWind').className = 'status error';
+    alert('解析风电光伏预测文件失败：' + err.message);
+  }
+}
+
+async function handleTempFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  showLoading('正在解析温度降雨预测文件...');
+  try {
+    const data = await readFileAsArrayBuffer(file);
+    const wb = XLSX.read(data, { type: 'array' });
+    const ws = wb.Sheets[wb.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, defval: null });
+
+    if (rows.length < 4) throw new Error('数据行数不足，期望≥4行');
+
+    pendingForecastRight = parseForecastSheet(rows, 'temp', 'rain');
+    document.getElementById('cardTemp').classList.add('uploaded');
+    document.getElementById('statusTemp').textContent = '✅ 已加载';
+    document.getElementById('statusTemp').className = 'status success';
+
+    tryMergeForecast();
+    hideLoading();
+  } catch (err) {
+    hideLoading();
+    document.getElementById('statusTemp').textContent = '❌ ' + err.message;
+    document.getElementById('statusTemp').className = 'status error';
+    alert('解析温度降雨预测文件失败：' + err.message);
+  }
+}
+
+function parseForecastSheet(rows, key1, key2) {
+  // rows: [row1_dates, row2_hours, row3_primary, row4_secondary]
+  // Row 0: [label, label, 06/18, null*23, 06/19, null*23, 06/20, null*...]
+  // Row 1: [label, label, 1, 2, ..., 24, 1, 2, ..., 24, 1, 2, ...]
+  // Row 2: [指标名, 平均值, val1, val2, ..., val24, ...]
+  // Row 3: [null, 平均值, val1, val2, ...]
+
+  const result1 = new Map(); // dateStr -> Map<hour, value>
+  const result2 = new Map();
+
+  const rowDates = rows[0];  // Row 1: dates
+  const rowHours = rows[1];  // Row 2: hours
+  const rowPrimary = rows[2]; // Row 3: primary values
+  const rowSec = rows[3];    // Row 4: secondary values
+
+  // 找出所有日期及其列范围
+  // The first two columns (0,1) are labels
+  let currentDate = null;
+  let dateStartCol = -1;
+  const dateRanges = []; // [{ date: "0618", start: 2, end: 25 }, ...]
+
+  for (let c = 2; c < rowDates.length; c++) {
+    const val = rowDates[c];
+    if (val != null && String(val).trim() !== '') {
+      if (currentDate !== null) {
+        dateRanges.push({ date: currentDate, start: dateStartCol, end: c - 1 });
+      }
+      const normalizedDate = normalizeTargetDate(val);
+      if (!normalizedDate) continue;
+      currentDate = normalizedDate;
+      dateStartCol = c;
+    }
+  }
+  if (currentDate !== null) {
+    dateRanges.push({ date: currentDate, start: dateStartCol, end: rowDates.length - 1 });
+  }
+
+  // 解析每个日期的数据
+  for (let dr of dateRanges) {
+    const hmap1 = new Map();
+    const hmap2 = new Map();
+    for (let c = dr.start; c <= dr.end; c++) {
+      const hour = parseInt(rowHours[c]);
+      if (isNaN(hour) || hour < 1 || hour > 24) continue;
+
+      const v1 = parseFloat(rowPrimary[c]);
+      const v2 = parseFloat(rowSec[c]);
+      if (!isNaN(v1)) hmap1.set(hour, v1);
+      if (!isNaN(v2)) hmap2.set(hour, v2);
+    }
+
+    // 线性插值填充缺失时点
+    interpolateHourMap(hmap1, dr.date);
+    interpolateHourMap(hmap2, dr.date);
+
+    if (hmap1.size === 0 || hmap2.size === 0) {
+      throw new Error(`${dr.date} 未解析到有效的24时点预测数据`);
+    }
+
+    result1.set(dr.date, hmap1);
+    result2.set(dr.date, hmap2);
+  }
+
+  if (result1.size === 0) throw new Error('未识别到有效标的日，请检查第1行日期和第2行时点');
+
+  return { [key1]: result1, [key2]: result2 };
+}
+
+function normalizeTargetDate(value) {
+  // 兼容 Excel 日期序列值、Date 对象、"06/18" 和 "2026-06-18"
+  let month = null, day = null;
+  if (value instanceof Date && !isNaN(value)) {
+    month = value.getMonth() + 1;
+    day = value.getDate();
+  } else if (typeof value === 'number' && isFinite(value)) {
+    const parsed = XLSX.SSF.parse_date_code(value);
+    if (parsed) { month = parsed.m; day = parsed.d; }
+  } else {
+    const s = String(value == null ? '' : value).trim();
+    const match = s.match(/^(?:\d{4}[-/.])?(\d{1,2})[-/.](\d{1,2})(?:\s.*)?$/);
+    if (match) {
+      month = parseInt(match[1], 10);
+      day = parseInt(match[2], 10);
+    } else if (/^\d{3,4}$/.test(s)) {
+      const digits = s.padStart(4, '0');
+      month = parseInt(digits.substring(0, 2), 10);
+      day = parseInt(digits.substring(2, 4), 10);
+    }
+  }
+  if (!Number.isInteger(month) || !Number.isInteger(day)) return '';
+  const check = new Date(2026, month - 1, day);
+  if (check.getMonth() !== month - 1 || check.getDate() !== day) return '';
+  return `${String(month).padStart(2, '0')}${String(day).padStart(2, '0')}`;
+}
+
+function interpolateHourMap(hmap, dateStr) {
+  // 检查是否所有24个时点都已填有有效数值
+  let allFilled = true;
+  for (let h = 1; h <= 24; h++) {
+    const v = hmap.get(h);
+    if (v == null || isNaN(v)) { allFilled = false; break; }
+  }
+  if (allFilled) return;
+
+  for (let h = 1; h <= 24; h++) {
+    const cur = hmap.get(h);
+    if (cur == null || isNaN(cur)) {
+      // 查找前后最近的已知值
+      let lo = h - 1, hi = h + 1;
+      let loV = null, hiV = null, loH = null, hiH = null;
+
+      while (lo >= 1 && loV == null) {
+        if (hmap.has(lo) && hmap.get(lo) != null && !isNaN(hmap.get(lo))) {
+          loV = hmap.get(lo); loH = lo;
+        }
+        lo--;
+      }
+      while (hi <= 24 && hiV == null) {
+        if (hmap.has(hi) && hmap.get(hi) != null && !isNaN(hmap.get(hi))) {
+          hiV = hmap.get(hi); hiH = hi;
+        }
+        hi++;
+      }
+
+      let interpVal = null;
+      if (loV != null && hiV != null) {
+        interpVal = loV + (hiV - loV) * (h - loH) / (hiH - loH);
+      } else if (loV != null) {
+        interpVal = loV;
+      } else if (hiV != null) {
+        interpVal = hiV;
+      }
+
+      if (interpVal != null) {
+        hmap.set(h, interpVal);
+      }
+    }
+  }
+}
+
+function tryMergeForecast() {
+  if (!pendingForecastLeft || !pendingForecastRight) return;
+
+  const leftDates = Array.from(pendingForecastLeft.wind.keys()).sort();
+  const rightDates = Array.from(pendingForecastRight.temp.keys()).sort();
+  if (leftDates.join(',') !== rightDates.join(',')) {
+    throw new Error(`左右预测文件的标的日不一致：左侧 ${leftDates.join(', ') || '无'}；右侧 ${rightDates.join(', ') || '无'}`);
+  }
+
+  // 合并为统一的 forecastData
+  forecastData = new Map();
+  parsedTargetDates = [];
+
+  for (let d of leftDates) {
+    const hmap = new Map();
+    const windMap = pendingForecastLeft.wind.get(d) || new Map();
+    const solarMap = pendingForecastLeft.solar.get(d) || new Map();
+    const tempMap = pendingForecastRight.temp.get(d) || new Map();
+    const rainMap = pendingForecastRight.rain.get(d) || new Map();
+
+    for (let h = 1; h <= 24; h++) {
+      hmap.set(h, {
+        wind: windMap.get(h) ?? null,
+        solar: solarMap.get(h) ?? null,
+        temp: tempMap.get(h) ?? null,
+        rain: rainMap.get(h) ?? null
+      });
+    }
+
+    forecastData.set(d, hmap);
+    parsedTargetDates.push(d);
+  }
+
+  parsedTargetDates.sort();
+
+  // 激活标的日Tab
+  updateTabButtons();
+  updateUploadSummary();
+  checkAllUploaded();
+
+  // 如果当前在上传页，自动跳转到第一个标的日
+  if (histData && currentTab === 'upload' && parsedTargetDates.length > 0) {
+    switchTab(parsedTargetDates[0]);
+  }
+}
+
+*/
+
+// ====== 文件解析：天气预测长表 ======
+async function handleForecastFile(input) {
+  const file = input.files[0];
+  if (!file) return;
+  showLoading('正在解析天气预测文件...');
+  try {
+    const data = await readFileAsArrayBuffer(file);
+    const wb = XLSX.read(data, { type: 'array' });
+    const sheetName = wb.SheetNames.find(n => String(n).trim().toLowerCase() === 'forecastweather') || wb.SheetNames[0];
+    if (!sheetName) throw new Error('工作簿中没有可读取的工作表');
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[sheetName], { header: 1, defval: null });
+    const parsed = parseForecastRows(rows);
+
+    forecastData = parsed.data;
+    targetDateFullDates = parsed.fullDates;
+    predictionCache.clear();
+    parsedTargetDates = Array.from(forecastData.keys()).sort((a, b) => targetDateFullDates.get(a).localeCompare(targetDateFullDates.get(b)));
+
+    const card = document.getElementById('cardForecast');
+    const status = document.getElementById('statusForecast');
+    if (card) card.classList.add('uploaded');
+    if (status) { status.textContent = '✅ 已加载'; status.className = 'status success'; }
+    updateTabButtons();
+    updateUploadSummary();
+    checkAllUploaded();
+    hideLoading();
+  } catch (err) {
+    hideLoading();
+    const status = document.getElementById('statusForecast');
+    if (status) { status.textContent = '❌ ' + err.message; status.className = 'status error'; }
+    alert('解析天气预测文件失败：' + err.message);
+  }
+}
+
+function findForecastColumns(header) {
+  const cols = { date: -1, hour: -1, wind: -1, solar: -1, temp: -1, rain: -1 };
+  const names = {
+    date: ['date'], hour: ['hour'], wind: ['wind'], solar: ['solar'],
+    temp: ['temperature'], rain: ['precipitation']
+  };
+  const normalizedHeader = header.map(value => String(value || '').trim().toLowerCase().replace(/\s+/g, ''));
+  for (const [key, aliases] of Object.entries(names)) {
+    cols[key] = normalizedHeader.findIndex(value => aliases.includes(value));
+  }
+  return cols;
+}
+
+function parseForecastRows(rows) {
+  if (!Array.isArray(rows) || rows.length < 2) throw new Error('数据行数不足');
+  const cols = findForecastColumns(rows[0]);
+  const required = ['date', 'hour', 'wind', 'solar', 'temp', 'rain'];
+  const labels = { date: 'Date', hour: 'Hour', wind: 'Wind', solar: 'Solar', temp: 'Temperature', rain: 'Precipitation' };
+  const missing = required.filter(key => cols[key] < 0).map(key => labels[key]);
+  if (missing.length) throw new Error(`缺少必需列：${missing.join('、')}`);
+
+  const raw = new Map();
+  const fullDates = new Map();
+  for (let index = 1; index < rows.length; index++) {
+    const row = rows[index];
+    if (!row || row.length === 0) continue;
+    const fullDate = parseDate(row[cols.date]);
+    const hour = parseInt(row[cols.hour], 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fullDate) || !Number.isInteger(hour) || hour < 1 || hour > 24) continue;
+    const code = fullDate.slice(5, 7) + fullDate.slice(8, 10);
+    if (fullDates.has(code) && fullDates.get(code) !== fullDate) {
+      throw new Error(`预测文件含有跨年的同月日标的：${fullDates.get(code)} 与 ${fullDate}`);
+    }
+    fullDates.set(code, fullDate);
+    if (!raw.has(code)) raw.set(code, new Map());
+    raw.get(code).set(hour, {
+      wind: toFiniteNumber(row[cols.wind]),
+      solar: toFiniteNumber(row[cols.solar]),
+      temp: toFiniteNumber(row[cols.temp]),
+      rain: toFiniteNumber(row[cols.rain])
+    });
+  }
+  if (raw.size === 0) throw new Error('未解析到有效预测记录，请检查 Date 和 Hour 列');
+
+  const data = new Map();
+  for (const [code, hourPoints] of raw) {
+    const metricMaps = { wind: new Map(), solar: new Map(), temp: new Map(), rain: new Map() };
+    for (const [hour, point] of hourPoints) {
+      for (const key of Object.keys(metricMaps)) {
+        if (point[key] != null) metricMaps[key].set(hour, point[key]);
+      }
+    }
+    for (const key of Object.keys(metricMaps)) {
+      if (metricMaps[key].size === 0) throw new Error(`${fullDates.get(code)} 的 ${labels[key]} 没有有效数值`);
+      interpolateHourMap(metricMaps[key]);
+    }
+    const completed = new Map();
+    for (let hour = 1; hour <= 24; hour++) {
+      completed.set(hour, {
+        wind: metricMaps.wind.get(hour) ?? null,
+        solar: metricMaps.solar.get(hour) ?? null,
+        temp: metricMaps.temp.get(hour) ?? null,
+        rain: metricMaps.rain.get(hour) ?? null
+      });
+    }
+    data.set(code, completed);
+  }
+  return { data, fullDates };
+}
+
+function toFiniteNumber(value) {
+  const number = typeof value === 'number' ? value : parseFloat(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+function interpolateHourMap(hourMap) {
+  for (let hour = 1; hour <= 24; hour++) {
+    if (hourMap.has(hour) && Number.isFinite(hourMap.get(hour))) continue;
+    let lowerHour = hour - 1, upperHour = hour + 1;
+    while (lowerHour >= 1 && !Number.isFinite(hourMap.get(lowerHour))) lowerHour--;
+    while (upperHour <= 24 && !Number.isFinite(hourMap.get(upperHour))) upperHour++;
+    const lower = hourMap.get(lowerHour), upper = hourMap.get(upperHour);
+    if (Number.isFinite(lower) && Number.isFinite(upper)) {
+      hourMap.set(hour, lower + (upper - lower) * (hour - lowerHour) / (upperHour - lowerHour));
+    } else if (Number.isFinite(lower)) {
+      hourMap.set(hour, lower);
+    } else if (Number.isFinite(upper)) {
+      hourMap.set(hour, upper);
+    }
+  }
+}
+
+function updateTabButtons() {
+  // 标的日统一在分析页左上角下拉框选择，顶部仅保留上传入口。
+  tabNav.querySelectorAll('.tab-btn').forEach(b => {
+    if (b.dataset.tab !== 'upload') b.remove();
+  });
+}
+
+function updateUploadSummary() {
+  const summ = document.getElementById('uploadSummary');
+  if (!summ) return;
+  summ.classList.add('visible');
+  const shs = document.getElementById('sumHistStatus');
+  const shi = document.getElementById('sumHistInfo');
+  const sfs = document.getElementById('sumForecastStatus');
+  const sfi = document.getElementById('sumForecastInfo');
+
+  if (shs) shs.textContent = histData ? '✅ 已加载' : '⏳ 未上传';
+  if (shi) shi.textContent = getHistSummary();
+  if (sfs) sfs.textContent = forecastData ? '✅ 已加载' : '⏳ 未上传';
+  if (sfi) sfi.textContent = getForecastSummary();
+}
+
+function checkAllUploaded() {
+  // 两个文件都就绪后进入或刷新预测页。
+  if (histData && forecastData) {
+    updateTabButtons();
+    if ((currentTab === 'upload' || !forecastData.has(currentTab)) && parsedTargetDates.length > 0) {
+      currentTab = parsedTargetDates[0];
+      workspaceView = 'prediction';
+      renderPredictionPage(currentTab);
+    } else if (forecastData.has(currentTab)) {
+      if (workspaceView === 'analysis') renderAnalysisTab(currentTab);
+      else {
+        workspaceView = 'prediction';
+        renderPredictionPage(currentTab);
+      }
+    }
+  }
+}
+
+function readFileAsArrayBuffer(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('文件读取失败'));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+// ====== 天气价差概率预测（浏览器轻量可解释模型） ======
+const PREDICTION_FEATURES = [
+  'temp', 'wind', 'solar', 'rain', 'dailyTemp', 'dailyMaxTemp', 'dailyMinTemp',
+  'lag1Temp', 'lag1Wind', 'lag1Solar', 'lag1Rain', 'tempShock', 'tempRamp', 'solarRamp', 'windRamp', 'dayType'
+];
+const DIRECT_FEATURE_WEIGHTS = [1.6,1.05,1.0,.45,1.2,.7,.55,.8,.45,.45,.2,1.2,.35,.28,.25,.45];
+const DA_FEATURE_WEIGHTS = [.9,.7,.65,.25,1.0,.55,.45,1.35,.75,.72,.28,.75,.2,.18,.18,.55];
+const RT_FEATURE_WEIGHTS = [1.85,1.15,1.05,.55,1.35,.8,.65,.4,.25,.25,.12,1.45,.5,.4,.35,.35];
+
+function addDays(dateStr, days) {
+  const date = new Date(`${dateStr}T00:00:00`);
+  date.setDate(date.getDate() + days);
+  return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
+}
+
+function meanFinite(values) {
+  const valid = values.filter(Number.isFinite);
+  return valid.length ? valid.reduce((sum, value) => sum + value, 0) / valid.length : null;
+}
+
+function simpleQuantile(values, probability) {
+  const sorted = values.filter(Number.isFinite).slice().sort((a,b) => a-b);
+  if (!sorted.length) return null;
+  const position = (sorted.length - 1) * Math.max(0, Math.min(1, probability));
+  const lower = Math.floor(position), upper = Math.ceil(position);
+  return lower === upper ? sorted[lower] : sorted[lower] + (sorted[upper] - sorted[lower]) * (position - lower);
+}
+
+function weightedQuantile(items, probability, valueKey = 'value') {
+  const sorted = items.filter(item => Number.isFinite(item[valueKey]) && Number.isFinite(item.weight) && item.weight > 0)
+    .slice().sort((a,b) => a[valueKey] - b[valueKey]);
+  if (!sorted.length) return null;
+  const total = sorted.reduce((sum,item) => sum + item.weight, 0);
+  const threshold = total * Math.max(0, Math.min(1, probability));
+  let cumulative = 0;
+  for (const item of sorted) {
+    cumulative += item.weight;
+    if (cumulative >= threshold) return item[valueKey];
+  }
+  return sorted[sorted.length - 1][valueKey];
+}
+
+function getWeatherHourMap(dateStr) {
+  for (const [code, fullDate] of targetDateFullDates) {
+    if (fullDate === dateStr && forecastData && forecastData.has(code)) return forecastData.get(code);
+  }
+  return histData ? histData.get(dateStr) : null;
+}
+
+function getDailyWeatherSummary(dateStr, cache = new Map()) {
+  if (cache.has(dateStr)) return cache.get(dateStr);
+  const hourMap = getWeatherHourMap(dateStr);
+  if (!hourMap) { cache.set(dateStr, null); return null; }
+  const points = Array.from(hourMap.values()).filter(Boolean);
+  const temps = points.map(point => point.temp).filter(Number.isFinite);
+  const summary = {
+    temp: meanFinite(temps),
+    maxTemp: temps.length ? Math.max(...temps) : null,
+    minTemp: temps.length ? Math.min(...temps) : null,
+    wind: meanFinite(points.map(point => point.wind)),
+    solar: meanFinite(points.map(point => point.solar)),
+    rain: meanFinite(points.map(point => point.rain))
+  };
+  cache.set(dateStr, summary);
+  return summary;
+}
+
+function buildPredictionFeatures(dateStr, hour, cache = new Map()) {
+  const currentMap = getWeatherHourMap(dateStr);
+  const current = currentMap && currentMap.get(hour);
+  if (!current) return null;
+  const prevDate = addDays(dateStr, -1), prev2Date = addDays(dateStr, -2);
+  const prevMap = getWeatherHourMap(prevDate), prev2Map = getWeatherHourMap(prev2Date);
+  const lag1 = prevMap && prevMap.get(hour), lag2 = prev2Map && prev2Map.get(hour);
+  const currentDaily = getDailyWeatherSummary(dateStr, cache);
+  const lag1Daily = getDailyWeatherSummary(prevDate, cache);
+  const lag2Daily = getDailyWeatherSummary(prev2Date, cache);
+  const previousHour = hour > 1 ? currentMap.get(hour - 1) : (prevMap && prevMap.get(24));
+  const lagBaseline = meanFinite([lag1Daily && lag1Daily.temp, lag2Daily && lag2Daily.temp]);
+  const dayType = getChinaDayType(dateStr);
+  return {
+    temp: current.temp, wind: current.wind, solar: current.solar, rain: current.rain,
+    dailyTemp: currentDaily && currentDaily.temp,
+    dailyMaxTemp: currentDaily && currentDaily.maxTemp,
+    dailyMinTemp: currentDaily && currentDaily.minTemp,
+    lag1Temp: lag1 && lag1.temp,
+    lag1Wind: lag1 && lag1.wind,
+    lag1Solar: lag1 && lag1.solar,
+    lag1Rain: lag1 && lag1.rain,
+    tempShock: Number.isFinite(currentDaily && currentDaily.temp) && Number.isFinite(lagBaseline) ? currentDaily.temp - lagBaseline : null,
+    tempRamp: Number.isFinite(current.temp) && Number.isFinite(previousHour && previousHour.temp) ? current.temp - previousHour.temp : null,
+    solarRamp: Number.isFinite(current.solar) && Number.isFinite(previousHour && previousHour.solar) ? current.solar - previousHour.solar : null,
+    windRamp: Number.isFinite(current.wind) && Number.isFinite(previousHour && previousHour.wind) ? current.wind - previousHour.wind : null,
+    dayType: dayType === 'holiday' || dayType === 'sunday' ? 1 : 0,
+    lag2Temp: lag2 && lag2.temp
+  };
+}
+
+function featureScales(candidates) {
+  const scales = {};
+  for (const key of PREDICTION_FEATURES) {
+    const values = candidates.map(candidate => candidate.features[key]).filter(Number.isFinite);
+    const average = meanFinite(values);
+    const variance = values.length > 1 ? values.reduce((sum,value) => sum + Math.pow(value-average,2),0) / (values.length-1) : 0;
+    scales[key] = Math.max(Math.sqrt(variance), key.includes('Temp') || key === 'temp' ? .35 : .01);
+  }
+  return scales;
+}
+
+function featureDistance(target, candidate, scales, weights) {
+  let sum = 0, usedWeight = 0;
+  for (let index = 0; index < PREDICTION_FEATURES.length; index++) {
+    const key = PREDICTION_FEATURES[index];
+    const a = target[key], b = candidate[key];
+    if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+    const weight = weights[index] || 0;
+    sum += weight * Math.pow((a-b) / scales[key], 2);
+    usedWeight += weight;
+  }
+  return usedWeight > 0 ? Math.sqrt(sum / usedWeight) : Infinity;
+}
+
+function rankAnalogues(candidates, targetFeatures, scales, weights, targetDate, count, valueKey) {
+  return candidates.map(candidate => {
+    const distance = featureDistance(targetFeatures, candidate.features, scales, weights);
+    const ageDays = Math.max(0, Math.round((new Date(`${targetDate}T00:00:00`) - new Date(`${candidate.date}T00:00:00`)) / 86400000));
+    const recency = .72 + .28 * Math.exp(-ageDays / 365);
+    return { ...candidate, distance, value: candidate[valueKey], weight: Math.exp(-1.35 * distance * distance) * recency };
+  }).filter(item => Number.isFinite(item.distance) && Number.isFinite(item.value))
+    .sort((a,b) => a.distance-b.distance).slice(0, Math.max(12, count));
+}
+
+function weightedShare(items, predicate) {
+  const total = items.reduce((sum,item) => sum + item.weight, 0);
+  return total > 0 ? items.reduce((sum,item) => sum + (predicate(item.value) ? item.weight : 0),0) / total : 0;
+}
+
+function effectiveSampleSize(items) {
+  const total = items.reduce((sum,item) => sum + item.weight,0);
+  if (!total) return 0;
+  const squareSum = items.reduce((sum,item) => sum + Math.pow(item.weight/total,2),0);
+  return squareSum ? 1/squareSum : 0;
+}
+
+function describeMainDriver(features, thresholds) {
+  if (Number.isFinite(features.temp) && features.temp >= thresholds.tempHigh) return '极端高温推升实时侧波动';
+  if (Number.isFinite(features.temp) && features.temp <= thresholds.tempLow) return '极端低温状态';
+  if (Number.isFinite(features.tempShock) && features.tempShock >= 1.5) return '较前两日快速升温';
+  if (Number.isFinite(features.tempShock) && features.tempShock <= -1.5) return '较前两日快速降温';
+  if (Number.isFinite(features.solar) && features.solar >= thresholds.solarHigh) return '高光照新能源效应';
+  if (Number.isFinite(features.wind) && features.wind >= thresholds.windHigh) return '高风速新能源效应';
+  if (Number.isFinite(features.rain) && features.rain >= thresholds.rainHigh) return '强降水天气';
+  return '常规天气组合';
+}
+
+function predictHourSpread(targetCode, hour, settings = predictionSettings) {
+  if (!histData || !forecastData || !forecastData.has(targetCode)) return null;
+  const targetDate = targetDateFullDates.get(targetCode);
+  const cache = new Map();
+  const targetFeatures = buildPredictionFeatures(targetDate, hour, cache);
+  if (!targetFeatures) return null;
+  const candidates = [];
+  for (const [date, hourMap] of histData) {
+    if (date >= targetDate || !hourMap.has(hour)) continue;
+    const point = hourMap.get(hour);
+    if (!point || !Number.isFinite(point.spread)) continue;
+    const features = buildPredictionFeatures(date, hour, cache);
+    if (!features) continue;
+    const da = Number.isFinite(point.daPrice) ? point.daPrice : point.price;
+    const rt = Number.isFinite(point.rtPrice) ? point.rtPrice : (Number.isFinite(da) ? da - point.spread : null);
+    candidates.push({ date, features, spread: point.spread, da, rt });
+  }
+  if (candidates.length < 12) return null;
+  const scales = featureScales(candidates);
+  const count = Math.min(Math.max(12, Number(settings.analogCount) || 48), candidates.length);
+  const direct = rankAnalogues(candidates, targetFeatures, scales, DIRECT_FEATURE_WEIGHTS, targetDate, count, 'spread');
+  const daAnalogues = rankAnalogues(candidates, targetFeatures, scales, DA_FEATURE_WEIGHTS, targetDate, count, 'da');
+  const rtAnalogues = rankAnalogues(candidates, targetFeatures, scales, RT_FEATURE_WEIGHTS, targetDate, count, 'rt');
+  if (!direct.length || !daAnalogues.length || !rtAnalogues.length) return null;
+
+  const directP10 = weightedQuantile(direct,.1), directP50 = weightedQuantile(direct,.5), directP90 = weightedQuantile(direct,.9);
+  const daP50 = weightedQuantile(daAnalogues,.5), rtP50 = weightedQuantile(rtAnalogues,.5);
+  const indirect = daP50 - rtP50;
+  const p50 = .72 * directP50 + .28 * indirect;
+  const shift = p50 - directP50;
+  const p10 = Math.min(p50, directP10 + shift), p90 = Math.max(p50, directP90 + shift);
+  const deadband = Math.max(0, Number(settings.deadband) || 0);
+  const positiveProbability = weightedShare(direct, value => value > deadband);
+  const negativeProbability = weightedShare(direct, value => value < -deadband);
+  const neutralProbability = Math.max(0, 1-positiveProbability-negativeProbability);
+
+  const temps = candidates.map(candidate => candidate.features.temp).filter(Number.isFinite);
+  const thresholds = {
+    tempLow: simpleQuantile(temps,.1), tempHigh: simpleQuantile(temps,.9),
+    solarHigh: simpleQuantile(candidates.map(candidate=>candidate.features.solar),.9),
+    windHigh: simpleQuantile(candidates.map(candidate=>candidate.features.wind),.9),
+    rainHigh: simpleQuantile(candidates.map(candidate=>candidate.features.rain),.9)
+  };
+  const regime = targetFeatures.temp <= thresholds.tempLow ? 'low' : targetFeatures.temp >= thresholds.tempHigh ? 'high' : 'normal';
+  const medianDistance = simpleQuantile(direct.map(item=>item.distance),.5);
+  const effectiveN = effectiveSampleSize(direct);
+  const dominantProbability = Math.max(positiveProbability,negativeProbability,neutralProbability);
+  const decisiveInterval = p10 > deadband || p90 < -deadband;
+  const confidence = effectiveN >= 24 && medianDistance <= .95 && dominantProbability >= .62 && decisiveInterval
+    ? 'high' : effectiveN >= 14 && medianDistance <= 1.35 && dominantProbability >= .48 ? 'medium' : 'low';
+  const direction = p50 > deadband ? 'positive' : p50 < -deadband ? 'negative' : 'neutral';
+  return {
+    hour, p10, p50, p90, daP50, rtP50, indirect, positiveProbability, negativeProbability, neutralProbability,
+    direction, regime, confidence, effectiveN, medianDistance, analogueCount: direct.length,
+    mainDriver: describeMainDriver(targetFeatures, thresholds), targetFeatures,
+    extremeNegativeProbability: weightedShare(direct, value => value <= simpleQuantile(candidates.map(candidate=>candidate.spread),.05)),
+    extremePositiveProbability: weightedShare(direct, value => value >= simpleQuantile(candidates.map(candidate=>candidate.spread),.95))
+  };
+}
+
+function calculateDayPrediction(targetCode, settings = predictionSettings) {
+  const key = `${targetCode}|${settings.analogCount}|${settings.deadband}|${histData ? histData.size : 0}`;
+  if (predictionCache.has(key)) return predictionCache.get(key);
+  const results = [];
+  for (let hour=1; hour<=24; hour++) {
+    const prediction = predictHourSpread(targetCode,hour,settings);
+    if (prediction) results.push(prediction);
+  }
+  predictionCache.set(key,results);
+  return results;
+}
+
+function buildEngineeringFeatures(dateStr,hour,cache=new Map()) {
+  const currentMap = getWeatherHourMap(dateStr);
+  const current = currentMap && currentMap.get(hour);
+  if (!current) return null;
+  const lag1Date = addDays(dateStr,-1), lag2Date = addDays(dateStr,-2);
+  const lag1Map = getWeatherHourMap(lag1Date), lag2Map = getWeatherHourMap(lag2Date);
+  const lag1 = lag1Map && lag1Map.get(hour), lag2 = lag2Map && lag2Map.get(hour);
+  const daily = getDailyWeatherSummary(dateStr,cache);
+  const lag1Daily = getDailyWeatherSummary(lag1Date,cache), lag2Daily = getDailyWeatherSummary(lag2Date,cache);
+  const previousHour = hour > 1 ? currentMap.get(hour-1) : null;
+  const shock = (currentValue,a,b) => Number.isFinite(currentValue) && Number.isFinite(a) && Number.isFinite(b) ? currentValue-(a+b)/2 : null;
+  const ramp = key => Number.isFinite(current[key]) && previousHour && Number.isFinite(previousHour[key]) ? current[key]-previousHour[key] : null;
+  const date = new Date(`${dateStr}T00:00:00`), yearStart = new Date(`${date.getFullYear()}-01-01T00:00:00`);
+  const dayOfYear = Math.floor((date-yearStart)/86400000)+1, hourAngle = 2*Math.PI*(hour-1)/24, dayAngle = 2*Math.PI*dayOfYear/365.25;
+  const dayType = getChinaDayType(dateStr);
+  return {
+    temp:current.temp, wind:current.wind, solar:current.solar, rain:current.rain,
+    daily_temp_mean:daily&&daily.temp, daily_temp_max:daily&&daily.maxTemp, daily_temp_min:daily&&daily.minTemp,
+    daily_wind_mean:daily&&daily.wind, daily_solar_mean:daily&&daily.solar, daily_rain_mean:daily&&daily.rain,
+    lag1_temp:lag1&&lag1.temp, lag1_wind:lag1&&lag1.wind, lag1_solar:lag1&&lag1.solar, lag1_rain:lag1&&lag1.rain,
+    lag2_temp:lag2&&lag2.temp, lag2_wind:lag2&&lag2.wind, lag2_solar:lag2&&lag2.solar, lag2_rain:lag2&&lag2.rain,
+    temp_shock:shock(daily&&daily.temp,lag1Daily&&lag1Daily.temp,lag2Daily&&lag2Daily.temp),
+    wind_shock:shock(daily&&daily.wind,lag1Daily&&lag1Daily.wind,lag2Daily&&lag2Daily.wind),
+    solar_shock:shock(daily&&daily.solar,lag1Daily&&lag1Daily.solar,lag2Daily&&lag2Daily.solar),
+    rain_shock:shock(daily&&daily.rain,lag1Daily&&lag1Daily.rain,lag2Daily&&lag2Daily.rain),
+    temp_ramp:ramp('temp'), wind_ramp:ramp('wind'), solar_ramp:ramp('solar'), rain_ramp:ramp('rain'),
+    hour_sin:Math.sin(hourAngle), hour_cos:Math.cos(hourAngle), doy_sin:Math.sin(dayAngle), doy_cos:Math.cos(dayAngle),
+    is_weekend:date.getDay()===0||date.getDay()===6?1:0,
+    is_holiday:dayType==='holiday'?1:0
+  };
+}
+
+function formatPredictionNumber(value, digits=1) {
+  return Number.isFinite(value) ? value.toFixed(digits) : '—';
+}
+
+function renderPredictionPage(targetCode = currentTab) {
+  workspaceView = 'prediction';
+  currentTab = forecastData && forecastData.has(targetCode) ? targetCode : parsedTargetDates[0];
+  if (!histData || !forecastData || !forecastData.has(currentTab)) { renderUploadTab(); return; }
+  const results = calculateDayPrediction(currentTab,predictionSettings);
+  const dateOptions = parsedTargetDates.map(code => `<option value="${code}" ${code===currentTab?'selected':''}>${targetDateFullDates.get(code)}</option>`).join('');
+  const averageSpread = meanFinite(results.map(result=>result.p50));
+  const positiveHours = results.filter(result=>result.direction==='positive').length;
+  const tailHours = results.filter(result=>Math.max(result.extremeNegativeProbability,result.extremePositiveProbability)>=.2).length;
+  const highConfidence = results.filter(result=>result.confidence==='high').length;
+  const dominantClass = averageSpread > predictionSettings.deadband ? 'positive' : averageSpread < -predictionSettings.deadband ? 'negative' : '';
+  const rows = results.map(result => `<tr>
+    <td>${String(result.hour).padStart(2,'0')}:00</td>
+    <td><span class="direction-pill ${result.direction}">${result.direction==='positive'?'正价差':result.direction==='negative'?'负价差':'中性'}</span></td>
+    <td>${formatPredictionNumber(result.p50)}</td><td>${formatPredictionNumber(result.p10)}</td><td>${formatPredictionNumber(result.p90)}</td>
+    <td>${formatPredictionNumber(result.positiveProbability*100,0)}%</td><td>${formatPredictionNumber(result.negativeProbability*100,0)}%</td>
+    <td>${formatPredictionNumber(result.daP50)}</td><td>${formatPredictionNumber(result.rtP50)}</td>
+    <td><span class="regime-pill ${result.regime}">${result.regime==='high'?'高温':result.regime==='low'?'低温':'常温'}</span></td>
+    <td><span class="confidence-pill ${result.confidence}">${result.confidence==='high'?'高':result.confidence==='medium'?'中':'低'}</span></td>
+    <td>${result.mainDriver}</td>
+  </tr>`).join('');
+
+  const modelName = '相似天气';
+  const modelDescription = '无需训练模型。基于历史同小时相似天气、前1–2日天气惯性、升降温冲击和极端温度状态，输出日前减实时价差的方向概率与P10/P50/P90区间。';
+  contentArea.innerHTML = renderWorkspaceNavHTML(workspaceView) + renderCompactUploadHTML() + `<div class="prediction-shell">
+    <section class="prediction-hero">
+      <div><span class="prediction-eyebrow">Weather-driven spread forecast · ${modelName}</span><h2>${targetDateFullDates.get(currentTab)} · 24小时价差预测</h2>
+      <p>${modelDescription}</p></div>
+      <span class="model-badge">无需训练 · 浏览器本地计算</span>
+    </section>
+    <section class="prediction-controls">
+      <label><span class="field-label">标的日</span><select class="apple-select" onchange="renderPredictionPage(this.value)">${dateOptions}</select></label>
+      <label><span class="field-label label-with-help">相似天气样本数<span class="help-tooltip" tabindex="0" aria-label="相似天气样本数说明">?<span class="help-tooltip-content" role="tooltip">每个时段从历史同一时段中选取天气最接近的 K 个样本参与预测。数值较小更贴近局部天气，但结果更易波动；数值较大更稳定，但可能混入相似度较低的天气。</span></span></span><span class="number-with-unit"><input type="number" min="12" max="120" step="4" value="${predictionSettings.analogCount}" onchange="setPredictionSetting('analogCount',this.value)"><span>个/时段</span></span></label>
+      <label><span class="field-label label-with-help">中性价差带<span class="help-tooltip" tabindex="0" aria-label="中性价差带说明">?<span class="help-tooltip-content" role="tooltip">用于把零附近、方向意义较弱的价差归为“中性”。P50 位于正负当前设置值以内时显示为中性；正、负价差概率也使用同一阈值统计。</span></span></span><span class="number-with-unit"><input type="number" min="0" max="100" step="1" value="${predictionSettings.deadband}" onchange="setPredictionSetting('deadband',this.value)"><span>元/MWh</span></span></label>
+      <button class="primary-btn" onclick="refreshPrediction()">重新计算</button>
+    </section>
+    ${results.length ? `<section class="prediction-summary">
+      <div class="prediction-card ${dominantClass}"><span>24小时P50均值</span><strong>${formatPredictionNumber(averageSpread)}</strong><small>元/MWh；定义为日前出清价 − 实时出清价</small></div>
+      <div class="prediction-card positive"><span>预测正价差时段</span><strong>${positiveHours} / 24</strong><small>超过当前中性价差带的时段数量</small></div>
+      <div class="prediction-card warning"><span>尾部风险时段</span><strong>${tailHours}</strong><small>极端正/负价差概率达到20%的时段</small></div>
+      <div class="prediction-card"><span>高置信时段</span><strong>${highConfidence} / 24</strong><small>综合相似度、有效样本量、方向概率和区间是否跨零</small></div>
+    </section>
+    <section class="prediction-chart-card"><div class="prediction-section-title"><div><h3>价差预测曲线</h3><p>蓝线为P50；浅蓝区域为P10–P90。区间跨越0表示方向仍有较大不确定性。</p></div></div><div class="prediction-chart" id="predictionChart"></div></section>
+    <section class="prediction-table-card"><div class="prediction-section-title"><div><h3>逐时预测明细</h3><p>日前/实时为相似天气辅助结果；最终价差以直接价差结果为主，并与两价格之差融合。</p></div></div>
+      <div class="prediction-table-wrap"><table class="prediction-table"><thead><tr><th>时段</th><th>方向</th><th>P50价差</th><th>P10</th><th>P90</th><th>正价差概率</th><th>负价差概率</th><th>日前辅助</th><th>实时辅助</th><th>温度状态</th><th>置信度</th><th>主要天气解释</th></tr></thead><tbody>${rows}</tbody></table></div>
+    </section>` : `<section class="prediction-empty"><strong>历史样本不足，暂时无法预测</strong><span>每个时段至少需要12个同时具备价格和天气的历史样本。</span></section>`}
+  </div>`;
+  updateUploadSummary();
+  if (results.length) requestAnimationFrame(() => renderPredictionChart(results,currentTab,modelName));
+}
+
+function setPredictionSetting(key,value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return;
+  if (key==='analogCount') predictionSettings.analogCount = Math.min(120,Math.max(12,Math.round(number)));
+  if (key==='deadband') predictionSettings.deadband = Math.min(100,Math.max(0,number));
+  predictionCache.clear();
+  renderPredictionPage(currentTab);
+}
+
+function refreshPrediction() {
+  predictionCache.clear();
+  renderPredictionPage(currentTab);
+}
+
+function renderPredictionChart(results,targetCode,modelName='相似天气') {
+  const container = document.getElementById('predictionChart');
+  if (!container || typeof Plotly.newPlot !== 'function') return;
+  const x = results.map(result=>`${String(result.hour).padStart(2,'0')}:00`);
+  const traces = [
+    {x,y:results.map(result=>result.p10),type:'scatter',mode:'lines',line:{width:0,color:'rgba(0,113,227,0)'},hoverinfo:'skip',showlegend:false,name:'P10'},
+    {x,y:results.map(result=>result.p90),type:'scatter',mode:'lines',line:{width:0,color:'rgba(0,113,227,0)'},fill:'tonexty',fillcolor:'rgba(0,113,227,.13)',name:'P10–P90',hovertemplate:'P90：%{y:.1f}<extra></extra>'},
+    {x,y:results.map(result=>result.p50),type:'scatter',mode:'lines+markers',line:{color:'#0071e3',width:3},marker:{size:6,color:results.map(result=>result.direction==='negative'?'#ff3b30':result.direction==='positive'?'#16a34a':'#8e8e93')},name:'P50',hovertemplate:'%{x}<br>P50价差：%{y:.1f} 元/MWh<extra></extra>'}
+  ];
+  Plotly.newPlot(container,traces,{autosize:true,paper_bgcolor:'rgba(0,0,0,0)',plot_bgcolor:'rgba(0,0,0,0)',hovermode:'x unified',margin:{l:58,r:22,t:20,b:48},font:{family:'-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif',color:'#1d1d1f'},xaxis:{title:'时段',showgrid:false},yaxis:{title:'日前 − 实时（元/MWh）',zeroline:true,zerolinecolor:'#ff3b30',zerolinewidth:1.5,gridcolor:'#ececf1'},legend:{orientation:'h',x:0,y:1.12},shapes:[{type:'line',xref:'paper',x0:0,x1:1,y0:0,y1:0,line:{color:'#ff3b30',width:1,dash:'dot'}}]}, {responsive:true,displaylogo:false,scrollZoom:false,locale:'zh-CN',toImageButtonOptions:{format:'png',filename:`价差预测_${modelName}_${targetDateFullDates.get(targetCode)}`}});
+}
+
+function renderMethodPage() {
+  workspaceView = 'method';
+  contentArea.innerHTML = renderWorkspaceNavHTML('method') + `<div class="method-shell">
+    <section class="method-hero"><span class="method-eyebrow">Current prediction logic</span><h2>当前价差预测逻辑</h2><p>本页说明无需训练的相似天气算法如何把历史价格与天气、标的日天气预测转换为24小时价差结果。</p></section>
+    <section class="method-answer"><h3>相似天气模型</h3><p>价差定义为同一时段的“日前出清价减实时出清价”。系统逐小时寻找历史上天气最相似的同小时样本，同时考虑前1–2日天气惯性、升降温冲击和日内变化。相似样本分别用于预测直接价差、日前价格和实时价格，三路结果按当前固定规则融合，并输出P10、P50、P90、方向概率、尾部风险和置信度。</p></section>
+    <section class="method-card"><div class="method-flow"><div>历史同小时数据<br><small>价格与天气</small></div><div>构造天气特征<br><small>水平、滞后、变化</small></div><div>计算相似距离<br><small>标准化并加权</small></div><div>三路加权预测<br><small>价差 / 日前 / 实时</small></div><div>24小时结果<br><small>区间、概率与风险</small></div></div></section>
+    <div class="method-grid">
+      <section class="method-card"><span class="method-step">1</span><h3>预测目标</h3><p>每个时段的预测对象为：</p><div class="method-equation">Spread(d,h) = DA_Price(d,h) − RT_Price(d,h)</div><p>结果大于中性价差带为正价差，小于其负值为负价差，落在正负阈值之间为中性。</p></section>
+      <section class="method-card"><span class="method-step">2</span><h3>候选历史样本</h3><p>每个目标小时只与历史上的同一小时比较，并且历史日期必须早于标的日。样本需要同时具备价差和可构造的天气特征；每个时段少于12个有效样本时不输出预测。</p></section>
+      <section class="method-card"><span class="method-step">3</span><h3>天气与惯性特征</h3><ul><li>当前水平：温度、风速、光照、降水，以及日均、日最高和日最低温度。</li><li>天气惯性：前1日同小时的温度、风、光、雨和前2日同小时温度。</li><li>变化速度：相对前两日日均温的温度冲击，以及温度、风速、光照的逐小时坡度。</li><li>日期类型：工作日与周日/节假日的差异。</li></ul></section>
+      <section class="method-card"><span class="method-step">4</span><h3>相似样本筛选</h3><p>温度、风速、光照和降水的单位与波动范围不同，不能直接相加。系统先分别计算“标的日数值与历史样本数值之差”，再除以该项在历史样本中的标准差。例如温差除以历史温度标准差，风速差除以历史风速标准差；处理后四类天气都变成无单位的可比差异。</p><div class="method-equation">天气距离 = √[ Σ 特征权重 × (标的值 − 历史值)² / 历史标准差² ÷ Σ 特征权重 ]</div><p>距离不仅包含目标小时的四个天气值，还包含日均/最高/最低温度、前1–2日天气、升降温冲击、温度/风速/光照坡度和日期类型。直接价差模型中，目标小时温度、风速、光照、降水的当前权重分别为1.60、1.05、1.00、0.45；温度及其突变影响更大。距离越小、日期越近，样本权重越高，最后保留距离最近的K个样本。</p><div class="method-equation">样本权重 = exp(−1.35 × 距离²) × 时间接近权重</div></section>
+      <section class="method-card method-weight-card"><span class="method-step">5</span><h3>三路预测</h3><p>系统使用三套不同的天气权重，对同一批候选历史样本分别计算距离并排序。直接价差路线综合当前天气与惯性；日前辅助路线更重视前1日同小时天气；实时辅助路线更重视目标小时天气、温度冲击和日内坡度。</p><p>下表数值是距离公式中的<strong>相对权重</strong>，不是百分比。各特征先按历史波动尺度标准化，再乘对应权重；数值越大，该特征的差异越容易拉大天气距离。某项缺失时会跳过该项，并按其余有效权重重新归一化。</p><div class="method-weight-table-wrap"><table class="method-weight-table"><thead><tr><th>天气特征</th><th>直接价差</th><th>日前辅助</th><th>实时辅助</th><th>设置含义</th></tr></thead><tbody>
+        <tr><td>目标小时温度</td><td>1.60</td><td>0.90</td><td class="weight-focus">1.85</td><td>实时物理响应最敏感</td></tr>
+        <tr><td>目标小时风速</td><td>1.05</td><td>0.70</td><td class="weight-focus">1.15</td><td>新能源实时出力影响</td></tr>
+        <tr><td>目标小时光照</td><td>1.00</td><td>0.65</td><td class="weight-focus">1.05</td><td>光伏实时出力影响</td></tr>
+        <tr><td>目标小时降水</td><td>0.45</td><td>0.25</td><td class="weight-focus">0.55</td><td>突发天气与负荷变化</td></tr>
+        <tr><td>当日日均温</td><td>1.20</td><td>1.00</td><td class="weight-focus">1.35</td><td>全天负荷与温度状态</td></tr>
+        <tr><td>当日最高温</td><td>0.70</td><td>0.55</td><td class="weight-focus">0.80</td><td>高温极端状态</td></tr>
+        <tr><td>当日最低温</td><td>0.55</td><td>0.45</td><td class="weight-focus">0.65</td><td>低温极端状态</td></tr>
+        <tr><td>前1日同小时温度</td><td>0.80</td><td class="weight-focus">1.35</td><td>0.40</td><td>日前市场的温度惯性</td></tr>
+        <tr><td>前1日同小时风速</td><td>0.45</td><td class="weight-focus">0.75</td><td>0.25</td><td>日前对既有风况的延续判断</td></tr>
+        <tr><td>前1日同小时光照</td><td>0.45</td><td class="weight-focus">0.72</td><td>0.25</td><td>日前对既有光照的延续判断</td></tr>
+        <tr><td>前1日同小时降水</td><td>0.20</td><td class="weight-focus">0.28</td><td>0.12</td><td>降水惯性的弱辅助信号</td></tr>
+        <tr><td>较前两日日均温冲击</td><td>1.20</td><td>0.75</td><td class="weight-focus">1.45</td><td>快速升降温先影响实时调度</td></tr>
+        <tr><td>温度逐小时坡度</td><td>0.35</td><td>0.20</td><td class="weight-focus">0.50</td><td>小时内负荷变化速度</td></tr>
+        <tr><td>光照逐小时坡度</td><td>0.28</td><td>0.18</td><td class="weight-focus">0.40</td><td>光伏爬坡与回落速度</td></tr>
+        <tr><td>风速逐小时坡度</td><td>0.25</td><td>0.18</td><td class="weight-focus">0.35</td><td>风电短时变化速度</td></tr>
+        <tr><td>日期类型</td><td>0.45</td><td class="weight-focus">0.55</td><td>0.35</td><td>工作日与周日/节假日差异</td></tr>
+      </tbody></table></div><p>蓝色单元格表示该行三条路线中权重最高的一条。三路分别得到 Direct P50、DA P50 和 RT P50，随后再按下一步的72%与28%规则融合。</p></section>
+      <section class="method-card"><span class="method-step">6</span><h3>最终P50</h3><p>直接价差样本的加权中位数占主要权重，日前辅助中位数减实时辅助中位数作为补充：</p><div class="method-equation">Final P50 = 72% × Direct P50 + 28% × (DA P50 − RT P50)</div><p>72%用于直接价差，是因为它直接学习最终目标，并保留日前与实时价格共同变化时的相关性，因此作为主预测。28%用于日前减实时的辅助结果，让日前市场惯性和实时物理响应的差异能够修正主预测；但两个价格分别估计后再相减会叠加误差，所以只占较小权重。</p></section>
+      <section class="method-card"><span class="method-step">7</span><h3>区间与方向概率</h3><p>P10和P90来自直接价差相似样本的加权分位数，并随融合后的P50同步平移。正、负和中性概率按相似样本权重统计；中性价差带决定零附近多大范围不判方向。</p></section>
+      <section class="method-card"><span class="method-step">8</span><h3>极端状态与置信度</h3><p>目标温度低于候选样本P10时标为低温，高于P90时标为高温；历史价差P5/P95用于统计极端负/正价差概率。置信度同时依据有效样本量、相似距离、主导方向概率，以及P10–P90是否明确位于中性带一侧。</p></section>
+    </div>
+    <section class="method-note"><strong>当前适用范围：</strong>这是纯天气驱动预测，只解释天气水平、天气变化及其滞后传导对应的历史价差规律。机组故障、网络阻塞、临时检修和报价行为等非天气事件不在输入中。</section>
+  </div>`;
+}
+
+// ====== 渲染标的日分析Tab ======
+function renderAnalysisTab(targetDate) {
+  workspaceView = 'analysis';
+  if (!histData || !forecastData || !forecastData.has(targetDate)) {
+    contentArea.innerHTML = '<p style="color:#999;text-align:center;padding:60px;">请先上传所有文件</p>';
+    return;
+  }
+
+  renderedHours[targetDate] = new Set();
+  const [targetFullDate, defaultStart] = getTargetDateRange(targetDate);
+  if (!analysisFilters[targetDate]) {
+    analysisFilters[targetDate] = { startDate: defaultStart, endDate: targetFullDate, hour: 1 };
+  }
+  const filter = analysisFilters[targetDate];
+  const dateOptions = parsedTargetDates.map(code => {
+    const fullDate = targetDateFullDates.get(code) || `2026-${code.substring(0, 2)}-${code.substring(2, 4)}`;
+    return `<option value="${code}" ${code === targetDate ? 'selected' : ''}>${fullDate.replaceAll('-', '/')}</option>`;
+  }).join('');
+  const hourButtons = Array.from({ length: 24 }, (_, index) => {
+    const hour = index + 1;
+    return `<button class="hour-chip ${hour === filter.hour ? 'active' : ''}" data-hour="${hour}" onclick="selectAnalysisHour('${targetDate}', ${hour})">${String(hour).padStart(2, '0')}</button>`;
+  }).join('');
+
+  contentArea.innerHTML = renderWorkspaceNavHTML('analysis') + renderCompactUploadHTML() + `
+    <div class="analysis-shell">
+      <div class="analysis-toolbar">
+        <section class="control-panel">
+          <div class="control-title">标的日</div>
+          <select class="apple-select control-value" aria-label="选择标的日" onchange="switchTab(this.value)">${dateOptions}</select>
+        </section>
+        <section class="control-panel">
+          <div class="control-title">散点图预测值</div>
+          <label class="prediction-toggle"><input type="checkbox" ${showScatterPrediction ? 'checked' : ''} onchange="setShowScatterPrediction(this.checked)" aria-label="展示标的日P50预测"><span class="toggle-track" aria-hidden="true"></span><span class="toggle-copy"><strong>展示预测值</strong><small>金色五角星</small></span></label>
+        </section>
+        <section class="control-panel scatter-panel">
+          <div class="scatter-controls">
+            <label><span class="control-title">散点颜色代表</span>
+              <select class="apple-select" onchange="setScatterColorMode(this.value)">
+                <option value="distance" ${scatterColorMode === 'distance' ? 'selected' : ''}>标的日距离</option>
+                <option value="tempTrend" ${scatterColorMode === 'tempTrend' ? 'selected' : ''}>温度变化趋势</option>
+              </select>
+            </label>
+            <label><span class="control-title">升降温判断阈值</span>
+              <span class="number-with-unit"><input type="number" min="0" max="10" step="0.1" value="${temperatureTrendThreshold}" aria-label="升降温判断阈值" onchange="setTemperatureTrendThreshold(this.value)"><span>°C</span></span>
+            </label>
+            <div><span class="control-title">散点参考日期</span>
+              <div class="date-range-fields">
+                <input class="apple-date" type="date" value="${filter.startDate}" aria-label="散点起始日期" onchange="setAnalysisDate('${targetDate}', 'startDate', this.value)">
+                <span class="date-range-separator">至</span>
+                <input class="apple-date" type="date" value="${filter.endDate}" max="${targetFullDate}" aria-label="散点截止日期" onchange="setAnalysisDate('${targetDate}', 'endDate', this.value)">
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+      <div class="analysis-body">
+        <aside class="hour-sidebar">
+          <div class="sidebar-heading"><strong>24 时段</strong><span>选择需要分析时段</span></div>
+          <div class="hour-grid">${hourButtons}</div>
+        </aside>
+        <main class="plot-workspace">
+          <div class="plot-toolbar">
+            <div class="plot-title"><strong>${String(filter.hour).padStart(2, '0')}:00 天气因素分析</strong><span>${filter.startDate} 至 ${filter.endDate}</span></div>
+            <div class="chart-legend" id="chartLegend">${getScatterLegendHTML()}</div>
+          </div>
+          <div class="chart-stage" id="chartStage">
+            <div class="metric-grid">
+              <section class="metric-card metric-card-new-energy"><h3>新能源综合</h3><div class="metric-plot" id="chart_${targetDate}_${filter.hour}_newEnergy"><div class="chart-placeholder">正在绘制…</div></div></section>
+              <section class="metric-card metric-card-rain"><h3>降水（mm）</h3><div class="metric-plot" id="chart_${targetDate}_${filter.hour}_rain"><div class="chart-placeholder">正在绘制…</div></div></section>
+              <section class="metric-card metric-card-wind"><h3>风速（m/s）</h3><div class="metric-plot" id="chart_${targetDate}_${filter.hour}_wind"><div class="chart-placeholder">正在绘制…</div></div></section>
+              <section class="metric-card metric-card-solar"><h3>光照（W/m²）</h3><div class="metric-plot" id="chart_${targetDate}_${filter.hour}_solar"><div class="chart-placeholder">正在绘制…</div></div></section>
+              <section class="metric-card metric-card-temp"><h3>温度（°C）</h3><div class="metric-plot" id="chart_${targetDate}_${filter.hour}_temp"><div class="chart-placeholder">正在绘制…</div></div></section>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>`;
+
+  const hourGridElement = contentArea.querySelector('.hour-grid');
+  if (hourGridElement) {
+    hourGridElement.scrollTop = hourScrollPositions[targetDate] || 0;
+    hourGridElement.addEventListener('scroll', () => {
+      hourScrollPositions[targetDate] = hourGridElement.scrollTop;
+    }, { passive: true });
+  }
+
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => renderHourChart(targetDate, filter.hour));
+  });
+  updateUploadSummary();
+}
+
+function getScatterLegendHTML() {
+  const predictionLegend = showScatterPrediction
+    ? '<span class="legend-item"><i class="legend-star">★</i>标的日P50预测</span>'
+    : '';
+  const shapeLegend = '<span class="legend-item"><i class="legend-cross"></i>周一至周六</span><span class="legend-item"><i class="legend-square"></i>周日</span>' + predictionLegend;
+  if (scatterColorMode === 'tempTrend') {
+    return '<span class="legend-item"><i class="legend-dot orange"></i>升温</span><span class="legend-item"><i class="legend-dot cyan"></i>降温</span><span class="legend-item"><i class="legend-dot"></i>稳定</span>' + shapeLegend;
+  }
+  return shapeLegend;
+}
+
+function rerenderCurrentAnalysis() {
+  if (currentTab !== 'upload') renderAnalysisTab(currentTab);
+}
+
+function setShowScatterPrediction(checked) {
+  showScatterPrediction = Boolean(checked);
+  rerenderCurrentAnalysis();
+}
+
+function setScatterColorMode(mode) {
+  scatterColorMode = mode === 'tempTrend' ? 'tempTrend' : 'distance';
+  rerenderCurrentAnalysis();
+}
+
+function setTemperatureTrendThreshold(value) {
+  const parsed = Number(value);
+  if (!isFinite(parsed) || parsed < 0) return;
+  temperatureTrendThreshold = Math.min(parsed, 10);
+  rerenderCurrentAnalysis();
+}
+
+function setAnalysisDate(targetDate, key, value) {
+  if (!analysisFilters[targetDate] || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
+  analysisFilters[targetDate][key] = value;
+  if (analysisFilters[targetDate].startDate > analysisFilters[targetDate].endDate) {
+    analysisFilters[targetDate][key === 'startDate' ? 'endDate' : 'startDate'] = value;
+  }
+  renderAnalysisTab(targetDate);
+}
+
+function selectAnalysisHour(targetDate, hour) {
+  if (!analysisFilters[targetDate] || hour < 1 || hour > 24) return;
+  const hourGridElement = contentArea.querySelector('.hour-grid');
+  if (hourGridElement) hourScrollPositions[targetDate] = hourGridElement.scrollTop;
+  analysisFilters[targetDate].hour = hour;
+  renderAnalysisTab(targetDate);
+}
+
+function getTargetDateRange(targetDate) {
+  const targetFullDate = targetDateFullDates.get(targetDate) || `2026-${targetDate.substring(0, 2)}-${targetDate.substring(2, 4)}`;
+  const target = new Date(`${targetFullDate}T00:00:00`);
+  const start = new Date(target);
+  start.setDate(start.getDate() - 30);
+
+  const startStr = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
+
+  // 历史数据最大日期
+  const allHistDates = Array.from(histData.keys()).sort();
+  const eligibleHistDates = allHistDates.filter(d => d <= targetFullDate);
+  const maxHistDate = eligibleHistDates[eligibleHistDates.length - 1] || targetFullDate;
+
+  return [targetFullDate, startStr, maxHistDate];
+}
+
+// ====== 折叠面板控制 ======
+function toggleAccordion(targetDate, hour) {
+  const body = document.getElementById(`body_${targetDate}_${hour}`);
+  if (!body || !renderedHours[targetDate]) return;
+  const header = body.previousElementSibling;
+  const arrow = document.getElementById(`arrow_${targetDate}_${hour}`);
+  const isOpen = body.classList.contains('open');
+
+  if (isOpen) {
+    body.classList.remove('open');
+    header.classList.remove('active');
+    arrow.style.transform = 'rotate(0deg)';
+  } else {
+    body.classList.add('open');
+    header.classList.add('active');
+    arrow.style.transform = 'rotate(180deg)';
+
+    // 懒加载图表
+    if (!renderedHours[targetDate].has(hour)) {
+      renderHourChart(targetDate, hour);
+    }
+  }
+}
+
+function expandAllHours(targetDate) {
+  const accordions = document.querySelectorAll(`[id^="accordion_${targetDate}_"]`);
+  accordions.forEach(acc => {
+    const body = acc.querySelector('.accordion-body');
+    const header = acc.querySelector('.accordion-header');
+    const arrow = acc.querySelector('.arrow');
+    if (body && !body.classList.contains('open')) {
+      body.classList.add('open');
+      if (header) header.classList.add('active');
+      if (arrow) arrow.style.transform = 'rotate(180deg)';
+    }
+  });
+
+  // 懒加载所有未渲染的图表
+  for (let h = 1; h <= 24; h++) {
+    if (!renderedHours[targetDate].has(h)) {
+      renderHourChart(targetDate, h);
+    }
+  }
+}
+
+function collapseAllHours(targetDate) {
+  const accordions = document.querySelectorAll(`[id^="accordion_${targetDate}_"]`);
+  accordions.forEach(acc => {
+    const body = acc.querySelector('.accordion-body');
+    const header = acc.querySelector('.accordion-header');
+    const arrow = acc.querySelector('.arrow');
+    if (body && body.classList.contains('open')) {
+      body.classList.remove('open');
+      if (header) header.classList.remove('active');
+      if (arrow) arrow.style.transform = 'rotate(0deg)';
+    }
+  });
+}
+
+function jumpToHour(targetDate, hour) {
+  const body = document.getElementById(`body_${targetDate}_${hour}`);
+  if (!body) return;
+
+  // 展开目标时点
+  if (!body.classList.contains('open')) {
+    body.classList.add('open');
+    body.previousElementSibling.classList.add('active');
+    const arrow = document.getElementById(`arrow_${targetDate}_${hour}`);
+    if (arrow) arrow.style.transform = 'rotate(180deg)';
+  }
+
+  // 懒加载图表
+  if (!renderedHours[targetDate].has(hour)) {
+    renderHourChart(targetDate, hour);
+  }
+
+  // 滚动到目标位置
+  body.previousElementSibling.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function getDailyAverageTemperature(dateStr) {
+  const hmap = histData.get(dateStr);
+  if (!hmap) return null;
+  const values = [];
+  for (const point of hmap.values()) {
+    if (point && point.temp != null && !isNaN(point.temp)) values.push(Number(point.temp));
+  }
+  if (values.length === 0) return null;
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+// 比较散点所属日期的日均温与此前 2 个自然日日均温的平均值。
+// 差值 >= 阈值为升温，<= -阈值为降温，否则为稳定。
+function getTemperatureTrend(dateStr) {
+  const parts = dateStr.split('-').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return 'stable';
+  const currentAverage = getDailyAverageTemperature(dateStr);
+  if (currentAverage == null) return 'stable';
+  const previousAverages = [];
+  for (let daysBack = 2; daysBack >= 1; daysBack--) {
+    const date = new Date(parts[0], parts[1] - 1, parts[2]);
+    date.setDate(date.getDate() - daysBack);
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    const average = getDailyAverageTemperature(key);
+    if (average == null) return 'stable';
+    previousAverages.push(average);
+  }
+  const previousMean = previousAverages.reduce((sum, value) => sum + value, 0) / previousAverages.length;
+  const difference = currentAverage - previousMean;
+  const epsilon = 1e-9;
+  if (difference + epsilon >= temperatureTrendThreshold) return 'rise';
+  if (difference - epsilon <= -temperatureTrendThreshold) return 'fall';
+  return 'stable';
+}
+
+function usesSquareMarker(dateStr, isHoliday) {
+  const dayType = getChinaDayType(dateStr);
+  if (dayType === 'adjusted-workday') return false;
+  if (dayType === 'holiday' || dayType === 'sunday') return true;
+  return Boolean(isHoliday);
+}
+
+// ====== 渲染单个时点的散点图 ======
+function renderHourChartLegacy(targetDate, hour) {
+  if (!histData || !forecastData) return;
+  if (renderedHours[targetDate].has(hour)) return;
+
+  const container = document.getElementById(`chart_${targetDate}_${hour}`);
+  if (!container) return;
+
+  renderedHours[targetDate].add(hour);
+
+  const [targetFullDate, defaultStartDate] = getTargetDateRange(targetDate);
+  const activeFilter = analysisFilters[targetDate] || { startDate: defaultStartDate, endDate: targetFullDate };
+  const startDate = activeFilter.startDate;
+  const endDate = activeFilter.endDate;
+  const fc = forecastData.get(targetDate).get(hour);
+
+  // 筛选历史数据
+  const keys = ['newEnergy', 'wind', 'solar', 'temp', 'rain'];
+  const workdayX = {}, workdayY = {}, workdayText = {}, workdayDays = {}, workdayTrend = {};
+  const holidayX = {}, holidayY = {}, holidayText = {}, holidayDays = {}, holidayTrend = {};
+  keys.forEach(k => {
+    workdayX[k] = []; workdayY[k] = []; workdayText[k] = []; workdayDays[k] = []; workdayTrend[k] = [];
+    holidayX[k] = []; holidayY[k] = []; holidayText[k] = []; holidayDays[k] = []; holidayTrend[k] = [];
+  });
+
+  const targetMs = new Date(targetFullDate).getTime();
+  let maxDaysAll = 0, maxWindAll = 0, maxSolarAll = 0;
+
+  // 第一遍：收集基础数据 + 计算 maxWind / maxSolar
+  for (let [dateStr, hmap] of histData) {
+    if (dateStr < startDate || dateStr > endDate) continue;
+    if (!hmap.has(hour)) continue;
+    const pt = hmap.get(hour);
+    if (isNaN(pt.spread)) continue;
+    if (pt.wind != null && !isNaN(pt.wind) && pt.wind > maxWindAll) maxWindAll = pt.wind;
+    if (pt.solar != null && !isNaN(pt.solar) && pt.solar > maxSolarAll) maxSolarAll = pt.solar;
+  }
+  maxWindAll = maxWindAll || 1;
+  maxSolarAll = maxSolarAll || 1;
+
+  // 第二遍：填充所有数组（含新能源归一化组合指标）
+  for (let [dateStr, hmap] of histData) {
+    if (dateStr < startDate || dateStr > endDate) continue;
+    if (!hmap.has(hour)) continue;
+    const pt = hmap.get(hour);
+    if (isNaN(pt.spread)) continue;
+
+    const isSquare = usesSquareMarker(dateStr, pt.isHoliday);
+    const dateLabel = `${dateStr} ${pt.weekday}`;
+    const daysDiff = Math.round(Math.abs((new Date(dateStr).getTime() - targetMs) / 86400000));
+    if (daysDiff > maxDaysAll) maxDaysAll = daysDiff;
+
+    // 新能源综合指标 = 归一化风速 + 归一化光照
+    const nw = (pt.wind != null && !isNaN(pt.wind)) ? pt.wind / maxWindAll : 0;
+    const ns = (pt.solar != null && !isNaN(pt.solar)) ? pt.solar / maxSolarAll : 0;
+    const newEnergy = nw + ns;
+
+    const targetX = isSquare ? holidayX : workdayX;
+    const targetY = isSquare ? holidayY : workdayY;
+    const targetT = isSquare ? holidayText : workdayText;
+    const targetD = isSquare ? holidayDays : workdayDays;
+    const targetTrend = isSquare ? holidayTrend : workdayTrend;
+    const trend = getTemperatureTrend(dateStr);
+    const xValue = pt.spread;
+
+    targetX.newEnergy.push(xValue); targetY.newEnergy.push(newEnergy);
+    targetT.newEnergy.push(dateLabel); targetD.newEnergy.push(daysDiff); targetTrend.newEnergy.push(trend);
+
+    for (let key of ['wind', 'solar', 'temp', 'rain']) {
+      if (pt[key] == null || isNaN(pt[key])) continue;
+      targetX[key].push(xValue);
+      targetY[key].push(pt[key]);
+      targetT[key].push(dateLabel);
+      targetD[key].push(daysDiff);
+      targetTrend[key].push(trend);
+    }
+  }
+
+  // 计算颜色渐变的opacity
+  function computeColors(daysArr, trends, r, g, b) {
+    if (scatterColorMode === 'tempTrend') {
+      return trends.map(trend => trend === 'rise' ? 'rgba(255,59,48,0.88)' : (trend === 'fall' ? 'rgba(0,113,227,0.86)' : 'rgba(22,163,74,0.84)'));
+    }
+    const maxD = maxDaysAll || 1;
+    return daysArr.map(d => {
+      const ratio = Math.min(d / maxD, 1.0);
+      const near = [20, 120, 55], far = [187, 247, 208];
+      const channel = index => Math.round(near[index] + (far[index] - near[index]) * ratio);
+      return `rgb(${channel(0)},${channel(1)},${channel(2)})`;
+    });
+  }
+
+  const xAxisLabel = '现货价差';
+  const chartTitles = ['新能源综合', '降水（mm）', '风速（m/s）', '光照（W/m²）', '温度（°C）'];
+
+  // 参照新布局：左侧 2×2（新能源/降水/风速/光照）+右侧通栏温度
+  const subplots = [
+    { key: 'newEnergy', xaxis: 'x',  yaxis: 'y',  xDomain: [0.055, 0.31], yDomain: [0.57, 0.90], bottomRow: false },
+    { key: 'rain',      xaxis: 'x2', yaxis: 'y2', xDomain: [0.390, 0.645], yDomain: [0.57, 0.90], bottomRow: false },
+    { key: 'wind',      xaxis: 'x3', yaxis: 'y3', xDomain: [0.055, 0.31], yDomain: [0.10, 0.43], bottomRow: true  },
+    { key: 'solar',     xaxis: 'x4', yaxis: 'y4', xDomain: [0.390, 0.645], yDomain: [0.10, 0.43], bottomRow: true  },
+    { key: 'temp',      xaxis: 'x5', yaxis: 'y5', xDomain: [0.725, 0.975], yDomain: [0.10, 0.90], bottomRow: true  }
+  ];
+
+  const layout = {
+    height: 850,
+    paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
+    hovermode: 'closest',
+    hoverlabel: {
+      bgcolor: 'rgba(255,255,255,0.96)', bordercolor: 'rgba(0,0,0,0.12)',
+      font: { family: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif', size: 12, color: '#1d1d1f' },
+      align: 'left', namelength: -1
+    },
+    showlegend: false,
+    margin: { l: 42, r: 18, t: 42, b: 48 },
+    font: { family: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif', color: '#1d1d1f' }
+  };
+
+  layout.shapes = [];
+
+  // 添加子图标题注释
+  const annotations = [];
+  const annotPositions = [
+    { x: 0.165, y: 0.955 }, { x: 0.50, y: 0.955 }, { x: 0.165, y: 0.485 }, { x: 0.50, y: 0.485 }, { x: 0.835, y: 0.955 }
+  ];
+
+  const traces = [];
+
+  for (let i = 0; i < subplots.length; i++) {
+    const sp = subplots[i];
+    const key = sp.key;
+
+    // 坐标轴配置 — layout 的 key 必须是 'xaxis'/'yaxis' + 序号
+    // anchor 用原始轴名 'x'/'y'/'x2'/'y2' 等
+    const layoutXKey = (i === 0) ? 'xaxis' : 'xaxis' + (i + 1);
+    const layoutYKey = (i === 0) ? 'yaxis' : 'yaxis' + (i + 1);
+
+    layout[layoutXKey] = {
+      domain: sp.xDomain,
+      anchor: sp.yaxis,
+      title: { text: sp.bottomRow ? xAxisLabel : '', font: { size: 11, color: '#6e6e73' } },
+      autorange: true, automargin: false, zeroline: true, zerolinecolor: '#d2d2d7', showgrid: true, gridcolor: '#e8e8ed'
+    };
+    layout[layoutYKey] = {
+      domain: sp.yDomain,
+      anchor: sp.xaxis,
+      title: { text: '' },
+      autorange: true, automargin: false, zeroline: true, zerolinecolor: '#d2d2d7', showgrid: true, gridcolor: '#e8e8ed'
+    };
+
+    annotations.push({
+      text: chartTitles[i],
+      x: annotPositions[i].x, y: annotPositions[i].y,
+      xref: 'paper', yref: 'paper',
+      showarrow: false,
+      font: { size: 13, color: '#1d1d1f' },
+      bgcolor: 'rgba(255,255,255,0.92)',
+      borderpad: 4
+    });
+
+    // 工作日/周六散点：较小的实心十字，颜色同时写入 line 以兼容 Plotly 细线符号渲染。
+    if (workdayX[key].length > 0) {
+      const workdayColors = computeColors(workdayDays[key], workdayTrend[key], 0, 113, 227);
+      traces.push({
+        x: workdayX[key], y: workdayY[key],
+        type: 'scatter', mode: 'markers',
+        marker: { symbol: 'cross', size: 7, color: workdayColors, line: { width: 0.5, color: workdayColors } },
+        selected: { marker: { size: 12, color: '#ff9500', symbol: 'cross', opacity: 1 } },
+        selectedpoints: null,
+        name: '工作日 / 周六',
+        text: workdayText[key],
+        hovertemplate: `%{text}<br>${xAxisLabel}: %{x:.2f}<br>%{y:.2f}<extra></extra>`,
+        showlegend: false,
+        xaxis: sp.xaxis, yaxis: sp.yaxis
+      });
+    }
+
+    // 节假日散点 (红色空心方块)
+    if (holidayX[key].length > 0) {
+      const holidayColors = computeColors(holidayDays[key], holidayTrend[key], 255, 59, 48);
+      traces.push({
+        x: holidayX[key], y: holidayY[key],
+        type: 'scatter', mode: 'markers',
+        marker: { symbol: 'square-open', size: 10, color: holidayColors, line: { width: 1.2, color: holidayColors } },
+        selected: { marker: { size: 18, color: '#ff6600', symbol: 'square-open', opacity: 1, line: { color: '#ff6600', width: 3 } } },
+        selectedpoints: null,
+        name: '周日 / 节假日',
+        text: holidayText[key],
+        hovertemplate: `%{text}<br>${xAxisLabel}: %{x:.2f}<br>%{y:.2f}<extra></extra>`,
+        showlegend: false,
+        xaxis: sp.xaxis, yaxis: sp.yaxis
+      });
+    }
+
+    // 预测值水平虚线
+    let fcVal = null;
+    if (key === 'newEnergy') {
+      const fw = (fc && fc.wind != null) ? fc.wind / maxWindAll : 0;
+      const fs = (fc && fc.solar != null) ? fc.solar / maxSolarAll : 0;
+      fcVal = fw + fs;
+    } else {
+      fcVal = fc ? fc[key] : null;
+    }
+    if (fcVal != null && !isNaN(fcVal)) {
+      // 使用 domain shape 绘制预测线，不参与坐标轴 autorange，让散点最大化铺满每张图。
+      layout.shapes.push({
+        type: 'line', xref: `${sp.xaxis} domain`, yref: sp.yaxis, layer: 'above',
+        x0: 0, x1: 1, y0: fcVal, y1: fcVal,
+        line: { dash: 'dash', color: '#ff9500', width: 1.6 }
+      });
+    }
+  }
+
+  layout.annotations = annotations;
+
+  const config = {
+    responsive: true,
+    displayModeBar: true,
+    modeBarButtonsToRemove: ['sendDataToCloud', 'autoScale2d', 'hoverClosestCartesian', 'hoverCompareCartesian', 'toggleSpikelines'],
+    displaylogo: false,
+    toImageButtonOptions: { format: 'png', filename: `时点${hour}_${targetDate}`, height: 850, width: 1450 },
+    scrollZoom: true,
+    locale: 'zh-CN'
+  };
+
+  container.innerHTML = '';
+  try {
+    // ====== 散点联动高亮（预建索引+单次restyle+防抖） ======
+    // purge 清除上一次渲染可能残留的事件监听和定时器
+    Plotly.purge(container);
+    Plotly.newPlot(container, traces, layout, config);
+
+    // 快照原始颜色/大小（深拷贝，避免引用污染）
+    const origColors = [], origSizes = [];
+    const allTraces = container.data || [];
+    const dateIndex = new Map(); // dateKey → [{t, p}, ...]
+    const scatterTraceIdxs = []; // 有 marker.color 数组的 trace 索引
+
+    for (let t = 0; t < allTraces.length; t++) {
+      const tr = allTraces[t];
+      if (!tr || !tr.text || tr.type !== 'scatter' || tr.mode !== 'markers') continue;
+      if (tr.marker && Array.isArray(tr.marker.color)) {
+        origColors[t] = tr.marker.color.map(function(c) { return c; }); // 深拷贝
+        var sz = tr.marker.size;
+        origSizes[t] = Array.isArray(sz) ? sz.map(function(s) { return s; }) : sz;
+        scatterTraceIdxs.push(t);
+      }
+      for (var p = 0; p < (tr.text || []).length; p++) {
+        var dk = tr.text[p] ? tr.text[p].split(' ')[0] : null;
+        if (!dk) continue;
+        if (!dateIndex.has(dk)) dateIndex.set(dk, []);
+        dateIndex.get(dk).push({ t: t, p: p });
+      }
+    }
+
+    var currentHighlight = null; // 当前高亮的 dateKey
+    var debounceTimer = null;
+
+    function applyHighlight(dateKey) {
+      if (currentHighlight === dateKey) return; // 相同日期，跳过
+      currentHighlight = dateKey;
+      var matches = dateIndex.get(dateKey);
+      if (!matches) return;
+
+      var colorUpdates = [], sizeUpdates = [], traceIndices = [];
+      for (var i = 0; i < matches.length; i++) {
+        var m = matches[i];
+        if (!origColors[m.t]) continue;
+        var nc = origColors[m.t].map(function(c) { return c; }); // 副本
+        nc[m.p] = '#ff6600';
+        var baseSize = Array.isArray(origSizes[m.t]) ? origSizes[m.t][m.p] : origSizes[m.t];
+        var ns;
+        if (Array.isArray(origSizes[m.t])) {
+          ns = origSizes[m.t].map(function(s) { return s; });
+        } else {
+          ns = new Array(allTraces[m.t].text.length).fill(baseSize);
+        }
+        ns[m.p] = (baseSize || 10) * 1.8;
+        colorUpdates.push(nc);
+        sizeUpdates.push(ns);
+        traceIndices.push(m.t);
+      }
+      if (traceIndices.length > 0) {
+        Plotly.restyle(container, { 'marker.color': colorUpdates, 'marker.size': sizeUpdates }, traceIndices);
+      }
+    }
+
+    function clearHighlight() {
+      if (currentHighlight === null) return; // 本来就没高亮，跳过
+      currentHighlight = null;
+      var colorRestores = [], sizeRestores = [], traceIndices = [];
+      for (var i = 0; i < scatterTraceIdxs.length; i++) {
+        var t = scatterTraceIdxs[i];
+        colorRestores.push(origColors[t].map(function(c) { return c; })); // 副本，绝不传原始引用
+        var os;
+        if (Array.isArray(origSizes[t])) {
+          os = origSizes[t].map(function(s) { return s; });
+        } else {
+          os = new Array(allTraces[t].text.length).fill(origSizes[t] || 10);
+        }
+        sizeRestores.push(os);
+        traceIndices.push(t);
+      }
+      if (traceIndices.length > 0) {
+        Plotly.restyle(container, { 'marker.color': colorRestores, 'marker.size': sizeRestores }, traceIndices);
+      }
+    }
+
+    container.on('plotly_hover', function(evt) {
+      var pts = evt.points;
+      if (!pts || pts.length === 0) return;
+      var trData = pts[0].data;
+      if (!trData || !trData.text) return;
+      var hoveredDate = trData.text[pts[0].pointNumber];
+      if (!hoveredDate) return;
+      var dateKey = hoveredDate.split(' ')[0];
+
+      // 防抖：清掉上一次未执行的，50ms 后执行
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(function() { applyHighlight(dateKey); }, 50);
+    });
+
+    container.on('plotly_unhover', function() {
+      if (debounceTimer) { clearTimeout(debounceTimer); debounceTimer = null; }
+      clearHighlight();
+    });
+  } catch (e) {
+    renderedHours[targetDate].delete(hour);
+    console.error('Plotly渲染失败 时点' + hour + ':', e);
+    container.innerHTML = '<div class="chart-placeholder">图表渲染出错: ' + e.message + '</div>';
+  }
+}
+
+// ====== 渲染独立响应式图表卡片 ======
+async function renderHourChart(targetDate, hour) {
+  if (!histData || !forecastData || !forecastData.has(targetDate)) return;
+  if (!renderedHours[targetDate]) renderedHours[targetDate] = new Set();
+  if (renderedHours[targetDate].has(hour)) return;
+
+  const metricDefinitions = [
+    { key: 'newEnergy', title: '新能源综合' },
+    { key: 'rain', title: '降水（mm）' },
+    { key: 'wind', title: '风速（m/s）' },
+    { key: 'solar', title: '光照（W/m²）' },
+    { key: 'temp', title: '温度（°C）' }
+  ];
+  const containers = new Map(metricDefinitions.map(metric => [
+    metric.key,
+    document.getElementById(`chart_${targetDate}_${hour}_${metric.key}`)
+  ]));
+  if (Array.from(containers.values()).some(container => !container)) return;
+  renderedHours[targetDate].add(hour);
+
+  const [targetFullDate, defaultStartDate] = getTargetDateRange(targetDate);
+  const filter = analysisFilters[targetDate] || { startDate: defaultStartDate, endDate: targetFullDate };
+  const forecast = forecastData.get(targetDate).get(hour);
+  const hourPrediction = showScatterPrediction ? (calculateDayPrediction(targetDate, predictionSettings).find(result => result.hour === hour) || null) : null;
+  const xAxisLabel = '现货价差';
+  const targetMs = new Date(`${targetFullDate}T00:00:00`).getTime();
+  let maxWind = 0, maxSolar = 0, maxDays = 0;
+
+  for (const [dateStr, hourMap] of histData) {
+    if (dateStr < filter.startDate || dateStr > filter.endDate || !hourMap.has(hour)) continue;
+    const point = hourMap.get(hour);
+    if (point.wind != null && isFinite(point.wind)) maxWind = Math.max(maxWind, point.wind);
+    if (point.solar != null && isFinite(point.solar)) maxSolar = Math.max(maxSolar, point.solar);
+  }
+  maxWind = maxWind || 1;
+  maxSolar = maxSolar || 1;
+
+  const series = {};
+  for (const metric of metricDefinitions) {
+    series[metric.key] = {
+      cross: { x: [], y: [], text: [], days: [], trends: [] },
+      square: { x: [], y: [], text: [], days: [], trends: [] }
+    };
+  }
+
+  for (const [dateStr, hourMap] of histData) {
+    if (dateStr < filter.startDate || dateStr > filter.endDate || !hourMap.has(hour)) continue;
+    const point = hourMap.get(hour);
+    const x = point.spread;
+    if (x == null || !isFinite(x)) continue;
+    const shape = usesSquareMarker(dateStr, point.isHoliday) ? 'square' : 'cross';
+    const days = Math.round(Math.abs((new Date(`${dateStr}T00:00:00`).getTime() - targetMs) / 86400000));
+    const trend = getTemperatureTrend(dateStr);
+    const text = `${dateStr} ${point.weekday || ''}`.trim();
+    maxDays = Math.max(maxDays, days);
+    const values = {
+      newEnergy: ((isFinite(point.wind) ? point.wind : 0) / maxWind) + ((isFinite(point.solar) ? point.solar : 0) / maxSolar),
+      rain: point.rain,
+      wind: point.wind,
+      solar: point.solar,
+      temp: point.temp
+    };
+    for (const metric of metricDefinitions) {
+      const y = values[metric.key];
+      if (y == null || !isFinite(y)) continue;
+      const bucket = series[metric.key][shape];
+      bucket.x.push(x); bucket.y.push(y); bucket.text.push(text); bucket.days.push(days); bucket.trends.push(trend);
+    }
+  }
+
+  function colorsFor(bucket) {
+    if (scatterColorMode === 'tempTrend') {
+      return bucket.trends.map(trend => trend === 'rise'
+        ? 'rgba(255,59,48,.88)'
+        : trend === 'fall' ? 'rgba(0,113,227,.86)' : 'rgba(22,163,74,.84)');
+    }
+    return bucket.days.map(days => {
+      const ratio = Math.min(days / (maxDays || 1), 1);
+      const near = [20,120,55], far = [187,247,208];
+      const c = index => Math.round(near[index] + (far[index] - near[index]) * ratio);
+      return `rgb(${c(0)},${c(1)},${c(2)})`;
+    });
+  }
+
+  function forecastValue(key) {
+    if (!forecast) return null;
+    if (key === 'newEnergy') {
+      return ((isFinite(forecast.wind) ? forecast.wind : 0) / maxWind) + ((isFinite(forecast.solar) ? forecast.solar : 0) / maxSolar);
+    }
+    return forecast[key];
+  }
+
+  function traceFor(bucket, shape) {
+    const colors = colorsFor(bucket);
+    const isCross = shape === 'cross';
+    return {
+      x: bucket.x, y: bucket.y, text: bucket.text, customdata: bucket.text.map(text => text.split(' ')[0]),
+      type: 'scatter', mode: 'markers', name: isCross ? '工作日 / 周六' : '周日 / 节假日',
+      marker: {
+        symbol: isCross ? 'cross' : 'square-open', size: isCross ? 7 : 10, color: colors,
+        line: { width: isCross ? .5 : 1.2, color: colors }
+      },
+      hovertemplate: `<b>%{text}</b><br>${xAxisLabel}：%{x:.2f}<br>数值：%{y:.2f}<extra></extra>`,
+      showlegend: false
+    };
+  }
+
+  function predictionTrace(prediction,yValue) {
+    return {
+      x: [prediction.p50], y: [yValue],
+      text: [`${targetFullDate} 标的日预测`], customdata: [targetFullDate],
+      type: 'scatter', mode: 'markers', name: '标的日P50预测',
+      marker: { symbol: 'star', size: 17, color: '#d4a017', line: { width: 1.4, color: '#8a6100' } },
+      selected: { marker: { symbol: 'star', size: 21, color: '#f5b800', line: { width: 2, color: '#7a5200' } } },
+      hovertemplate: `<b>%{text}</b><br>P50价差：${formatPredictionNumber(prediction.p50)} 元/MWh<br>P10–P90：${formatPredictionNumber(prediction.p10)} 至 ${formatPredictionNumber(prediction.p90)}<br>正价差概率：${formatPredictionNumber(prediction.positiveProbability*100,0)}%<br>天气数值：%{y:.2f}<extra></extra>`,
+      showlegend: false
+    };
+  }
+
+  const config = {
+    responsive: true, displayModeBar: true, displaylogo: false, scrollZoom: true, locale: 'zh-CN',
+    modeBarButtonsToRemove: ['sendDataToCloud', 'autoScale2d', 'hoverClosestCartesian', 'hoverCompareCartesian', 'toggleSpikelines']
+  };
+  const resizeObservers = [];
+
+  try {
+    const plots = metricDefinitions.map(async metric => {
+      const container = containers.get(metric.key);
+      Plotly.purge(container);
+      container.innerHTML = '';
+      const traces = [];
+      if (series[metric.key].cross.x.length) traces.push(traceFor(series[metric.key].cross, 'cross'));
+      if (series[metric.key].square.x.length) traces.push(traceFor(series[metric.key].square, 'square'));
+      const reference = forecastValue(metric.key);
+      if (showScatterPrediction && hourPrediction && reference != null && isFinite(reference)) traces.push(predictionTrace(hourPrediction,reference));
+      const shapes = reference != null && isFinite(reference) ? [{
+        type: 'line', xref: 'x domain', yref: 'y', x0: 0, x1: 1, y0: reference, y1: reference,
+        line: { dash: 'dash', color: '#ff9500', width: 1.6 }
+      }] : [];
+      const layout = {
+        autosize: true, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)', showlegend: false,
+        hovermode: 'closest', dragmode: 'pan', margin: { l: 52, r: 20, t: 12, b: 48, pad: 0 },
+        font: { family: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif', size: 11, color: '#1d1d1f' },
+        hoverlabel: {
+          bgcolor: 'rgba(255,255,255,.96)', bordercolor: 'rgba(0,0,0,.12)', align: 'left', namelength: -1,
+          font: { family: '-apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif', size: 12, color: '#1d1d1f' }
+        },
+        xaxis: {
+          title: { text: xAxisLabel, standoff: 8, font: { size: 11, color: '#6e6e73' } },
+          autorange: true, automargin: true, fixedrange: false, zeroline: true, zerolinecolor: '#d2d2d7',
+          showgrid: true, gridcolor: '#ececf1', ticks: 'outside', ticklen: 3
+        },
+        yaxis: {
+          title: { text: '' }, autorange: true, automargin: true, fixedrange: false,
+          zeroline: true, zerolinecolor: '#d2d2d7', showgrid: true, gridcolor: '#ececf1', ticks: 'outside', ticklen: 3
+        },
+        shapes
+      };
+      await Plotly.newPlot(container, traces, layout, config);
+      if (typeof ResizeObserver !== 'undefined') {
+        let queued = false;
+        const observer = new ResizeObserver(() => {
+          if (queued || !container.isConnected) return;
+          queued = true;
+          requestAnimationFrame(() => { queued = false; Plotly.Plots.resize(container); });
+        });
+        observer.observe(container.parentElement);
+        resizeObservers.push(observer);
+      }
+      return container;
+    });
+    const renderedContainers = await Promise.all(plots);
+
+    let activeDate = null;
+    function setLinkedHighlight(dateKey) {
+      if (activeDate === dateKey) return;
+      activeDate = dateKey;
+      for (const chart of renderedContainers) {
+        const selected = (chart.data || []).map(trace => (trace.customdata || []).reduce((indices, date, index) => {
+          if (date === dateKey) indices.push(index);
+          return indices;
+        }, []));
+        const traceIndices = selected.map((_, index) => index);
+        Plotly.restyle(chart, { selectedpoints: selected }, traceIndices);
+      }
+    }
+    function clearLinkedHighlight() {
+      activeDate = null;
+      for (const chart of renderedContainers) {
+        const traceIndices = (chart.data || []).map((_, index) => index);
+        Plotly.restyle(chart, { selectedpoints: traceIndices.map(() => null) }, traceIndices);
+      }
+    }
+    for (const chart of renderedContainers) {
+      chart.on('plotly_hover', event => {
+        const point = event.points && event.points[0];
+        if (point && point.data && point.data.customdata) setLinkedHighlight(point.data.customdata[point.pointNumber]);
+      });
+      chart.on('plotly_unhover', clearLinkedHighlight);
+    }
+  } catch (error) {
+    resizeObservers.forEach(observer => observer.disconnect());
+    renderedHours[targetDate].delete(hour);
+    console.error(`Plotly渲染失败 时点${hour}:`, error);
+    for (const container of containers.values()) {
+      container.innerHTML = `<div class="chart-placeholder">图表渲染出错: ${error.message}</div>`;
+    }
+  }
+}
+
+// ====== 初始化 ======
+renderUploadTab();
+
+// ====== 拖拽上传支持 ======
+document.addEventListener('dragover', (e) => { e.preventDefault(); });
+document.addEventListener('drop', (e) => {
+  e.preventDefault();
+  // 可扩展：拖拽文件自动识别类型
+});
+</script>
+
+</body>
+</html>
